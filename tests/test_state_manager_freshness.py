@@ -204,3 +204,38 @@ def test_invalidate_snapshot_clears_account_positions_and_freshness():
     assert manager.positions == []
     assert manager.is_fresh(90.0) is False
     assert manager._last_update == 0.0
+
+
+def test_order_worker_discards_queued_order_when_engine_not_ready():
+    import asyncio
+    from types import SimpleNamespace
+    from application.engine import Engine
+
+    async def scenario():
+        engine = Engine.__new__(Engine)
+        engine.running = True
+        engine.is_ready = False
+        engine._broker_transitioning = False
+        engine.order_queue = asyncio.Queue()
+        engine.state_manager = SimpleNamespace(is_paused=False)
+        engine.connector = MagicMock()
+        engine.connector.connected = True
+        await engine.order_queue.put({
+            "symbol": "EURUSD",
+            "direction": "BUY",
+            "volume": 0.01,
+            "sl_price": 1.0,
+            "tp_price": 1.1,
+        })
+        worker = asyncio.create_task(engine._order_routing_worker())
+        await asyncio.wait_for(engine.order_queue.join(), timeout=1.0)
+        engine.running = False
+        if not worker.done():
+            worker.cancel()
+        try:
+            await worker
+        except asyncio.CancelledError:
+            pass
+        engine.connector.execute_order.assert_not_called()
+
+    asyncio.run(scenario())
