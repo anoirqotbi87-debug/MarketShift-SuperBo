@@ -43,7 +43,7 @@ class BrokerRouter(IBrokerConnector):
         
         if fallback_ok:
             self._active_broker = self.fallback
-                logging.info("[Router] ✅ Connecté au courtier FALLBACK avec succès.")
+            logging.info("[Router] ✅ Connecté au courtier FALLBACK avec succès.")
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
@@ -70,7 +70,7 @@ class BrokerRouter(IBrokerConnector):
     def disconnect(self) -> None:
         self.primary.disconnect()
         self.fallback.disconnect()
-        self.connected = False
+        self._active_broker = self.primary
         logging.info("[Router] Routeur multi-courtiers déconnecté.")
 
     def _switch_to_fallback(self) -> bool:
