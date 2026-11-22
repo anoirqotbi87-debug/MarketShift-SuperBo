@@ -154,7 +154,7 @@ def test_kill_switch_reset_rejected_if_broker_is_disconnected(client):
                 headers={"X-API-Key": "readiness-test-key"},
             )
             assert response.status_code == 503
-            mock_engine.kill_switch.reset.assert_not_called()
+            mock_engine.reset_kill_switch.assert_not_called()
 
 def test_demo_account_context_requires_certified_demo_and_exact_identity():
     from types import SimpleNamespace
