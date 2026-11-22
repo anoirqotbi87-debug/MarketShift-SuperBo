@@ -1370,6 +1370,8 @@ class Engine:
                 if (
                     getattr(self.state_manager, "is_paused", False) is True
                     or self.is_ready is not True
+                    or getattr(self, "_storage_ready", False) is not True
+                    or getattr(getattr(self, "kill_switch", None), "is_triggered", False) is True
                     or getattr(self, "_broker_transitioning", False) is True
                     or getattr(self.connector, "connected", False) is not True
                     or not self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
