@@ -494,8 +494,13 @@ def test_delete_active_clears_selection_without_activating_another_account(engin
         )
     )
     _set_active_account(111)
+    runtime_router = FakeRouter(FakeMT5Connector(111, "p1", "S1"), FakeMT5Connector(0, "", ""))
+    engine.connector = runtime_router
+    engine.state_manager.connector = runtime_router
+    engine.kill_switch.connector = runtime_router
     res = _run(delete_broker_account(r1["account"]["id"]))
     assert res["success"] is True
+    assert runtime_router.disconnected is True
     assert res["active_account_cleared"] is True
     assert engine.is_ready is False
     assert engine.state_manager.invalidated is True
