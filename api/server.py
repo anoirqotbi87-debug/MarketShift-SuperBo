@@ -2923,7 +2923,7 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
         acc_id = acc.id
         acc_server = str(acc.server or "").strip()
         acc_login = int(acc.login or 0)
-        acc_type = str(acc.account_type or "DEMO").upper()
+        acc_type = str(acc.account_type or "").strip().upper()
         expected_login, _expected_password, expected_server = Config.get_broker_credentials()
         if acc_type != "DEMO":
             raise HTTPException(status_code=403, detail="Fail-Closed: seuls les comptes explicitement DEMO peuvent être activés")
