@@ -414,8 +414,13 @@ def test_trade_fail_closed_when_risk_cannot_be_calculated(client):
                 server="DemoServer",
             trade_mode=0
             )
-            # Cas 1 : Symbole introuvable -> Doit refuser l'ordre (Fail-Closed)
-            mock_engine.connector.get_symbol_info.return_value = None
+            # Le validator reçoit un symbole valide; l'échec ciblé survient ensuite dans le calcul du risque.
+            mock_engine._get_pip_size.return_value = 0.0001
+            mock_engine.connector.get_symbol_info.side_effect = [
+                make_symbol_info(), None,
+                make_symbol_info(), make_symbol_info(),
+            ]
+            # Cas 1 : symbole indisponible lors du calcul monétaire du risque -> refus fail-closed.
             res = client.post(
                 "/trade",
                 json={"symbol": "UNKNOWN", "direction": "BUY", "volume": 0.01, "sl_pips": 20.0},
@@ -425,8 +430,6 @@ def test_trade_fail_closed_when_risk_cannot_be_calculated(client):
             assert "Fail-Closed" in res.json().get("detail", "")
 
             # Cas 2 : Valeur de pip invalide (0.0) -> Doit refuser l'ordre (Fail-Closed)
-            mock_engine.connector.get_symbol_info.return_value = make_symbol_info()
-            mock_engine._get_pip_size.return_value = 0.0001
             mock_engine._get_pip_value.return_value = 0.0
             res2 = client.post(
                 "/trade",
