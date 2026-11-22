@@ -1,6 +1,8 @@
 import logging
+import time
 from typing import Optional, List
 from core.interfaces import IBrokerConnector, AccountInfo, PositionInfo
+
 
 class StateManager:
     def __init__(self, connector: IBrokerConnector):
@@ -11,17 +13,35 @@ class StateManager:
         self.is_paused = False
 
     def update_state(self) -> bool:
-        """Met à jour l'état du compte et des positions"""
-        if self.is_paused:
-            return False
-            
+        """Rafraîchit atomiquement le compte et les positions; ne valide que deux lectures réussies."""
         try:
-            self._account_info = self.connector.get_account_info()
-            self._positions = self.connector.get_positions()
-            return True
+            if not getattr(self.connector, "connected", False):
+                return False
+            account = self.connector.get_account_info()
+            if account is None:
+                return False
+            positions = self.connector.get_positions()
+            if positions is None:
+                return False
+            positions_snapshot = list(positions)
         except Exception as e:
             logging.error(f"Erreur lors de la mise à jour de l'état: {e}")
             return False
+
+        # Ne jamais publier une photographie partielle ni rafraîchir le timestamp sur échec.
+        self._account_info = account
+        self._positions = positions_snapshot
+        self._last_update = time.monotonic()
+        return True
+
+    def is_fresh(self, max_age_seconds: float) -> bool:
+        """Retourne True uniquement si une photographie complète et récente existe."""
+        try:
+            max_age = float(max_age_seconds)
+            age = time.monotonic() - self._last_update
+        except (TypeError, ValueError):
+            return False
+        return bool(self._last_update > 0.0 and max_age > 0.0 and 0.0 <= age <= max_age)
 
     @property
     def account(self) -> Optional[AccountInfo]:
