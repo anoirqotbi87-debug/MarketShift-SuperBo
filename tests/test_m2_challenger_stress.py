@@ -423,6 +423,7 @@ class TestChallenge4FailSafeMode:
 
     @pytest.mark.asyncio
     async def test_engine_failsafe_trading_with_empty_credentials_notifier(self, monkeypatch):
+        monkeypatch.setattr(Config, "DEMO_TRADING_ENABLED", True)
         disabled_notifier = TelegramNotifier(bot_token="", chat_id="", auto_start=False)
         assert disabled_notifier.enabled is False
 
