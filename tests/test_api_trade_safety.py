@@ -416,3 +416,26 @@ def test_broker_router_does_not_falsely_match_preexisting_position():
     fallback.execute_order.assert_not_called()
 
 
+
+
+def test_broker_router_connected_reflects_active_connector_state():
+    from infrastructure.broker_router import BrokerRouter
+
+    primary = MagicMock()
+    fallback = MagicMock()
+    primary.connected = True
+    fallback.connected = False
+    router = BrokerRouter(primary, fallback)
+    assert router.connected is True
+
+    primary.connected = False
+    fallback.connect.return_value = False
+    assert router._switch_to_fallback() is False
+    assert router.connected is False
+
+    fallback.connected = True
+    assert router._switch_to_fallback() is True
+    assert router.connected is True
+
+    fallback.connected = False
+    assert router.connected is False
