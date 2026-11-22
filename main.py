@@ -21,6 +21,10 @@ logging.basicConfig(
     ]
 )
 
+# Empêcher les bibliothèques HTTP de journaliser les URLs complètes (ex: token Telegram en DEBUG)
+for _noisy_logger in ("urllib3", "requests", "httpx", "httpcore"):
+    logging.getLogger(_noisy_logger).setLevel(logging.WARNING)
+
 from infrastructure.config import Config
 from application.engine import Engine
 from api.server import app, init_api

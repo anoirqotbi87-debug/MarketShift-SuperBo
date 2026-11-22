@@ -237,3 +237,22 @@ def test_exness_trial_server_recognized_as_demo_and_real_rejected():
         EXNESS_SERVER="Exness-MT5RealTrial",
     )
     assert cfg_live_trial.is_real_broker_configured is True
+
+
+def test_mt5_get_positions_resolves_broker_alias_before_query():
+    """get_positions('US30') doit résoudre l'alias broker (ex: 'US30m') avant mt5.positions_get()."""
+    from infrastructure import mt5_connector as mt5_mod
+
+    fake_mt5 = MagicMock()
+    fake_mt5.initialize.return_value = True
+    fake_mt5.positions_get.return_value = ()
+
+    conn = mt5_mod.MT5Connector(login=123, password="pwd", server="Exness-MT5Trial16")
+    conn.connected = True
+    conn._resolve_symbol = MagicMock(return_value="US30m")
+
+    with patch.object(mt5_mod, "mt5", fake_mt5):
+        res = conn.get_positions(symbol="US30")
+
+    assert res == []
+    fake_mt5.positions_get.assert_called_once_with(symbol="US30m")
