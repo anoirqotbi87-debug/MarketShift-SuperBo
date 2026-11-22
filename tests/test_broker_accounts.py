@@ -167,6 +167,21 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+def _set_active_account(login: int) -> None:
+    from infrastructure.database import SessionLocal
+    from infrastructure.models import BrokerAccount
+
+    db = SessionLocal()
+    try:
+        db.query(BrokerAccount).update({BrokerAccount.is_active: False})
+        row = db.query(BrokerAccount).filter(BrokerAccount.login == login).first()
+        assert row is not None
+        row.is_active = True
+        db.commit()
+    finally:
+        db.close()
+
+
 # ────────────────────────────────────────────────────────────────────────────
 # Tests
 # ────────────────────────────────────────────────────────────────────────────
@@ -213,7 +228,7 @@ def test_connect_registers_without_mt5_open(engine):
     assert res["success"] is True
     assert res["account"]["login"] == 333
     active = [a for a in _run(list_broker_accounts()) if a["is_active"]]
-    assert len(active) == 1 and active[0]["login"] == 333
+    assert active == []
 
 
 def test_connect_persists_encrypted(engine):
@@ -234,7 +249,7 @@ def test_connect_persists_encrypted(engine):
     assert acc["password_set"] is True
     assert "password" not in acc
     assert acc["login"] == 50291048
-    assert acc["is_active"] is True  # premier compte => actif
+    assert acc["is_active"] is False  # l'enregistrement ne vaut jamais activation
 
     # BDD : jamais en clair, mais déchiffrable avec la clé maîtresse
     from infrastructure.database import SessionLocal
@@ -252,6 +267,24 @@ def test_connect_persists_encrypted(engine):
     accs = _run(list_broker_accounts())
     assert len(accs) == 1
     assert all("password" not in a for a in accs)
+
+
+def test_connect_refuses_to_modify_active_account(engine):
+    _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
+        )
+    )
+    _set_active_account(111)
+    with pytest.raises(Exception):
+        _run(
+            connect_broker_account(
+                BrokerConnectRequest(server="S1", login=111, password="new-password", broker_name="A", account_type="DEMO")
+            )
+        )
+    accounts = _run(list_broker_accounts())
+    assert len(accounts) == 1
+    assert accounts[0]["is_active"] is True
 
 
 def test_second_account_standby(engine):
@@ -272,7 +305,7 @@ def test_second_account_standby(engine):
 
     accs = _run(list_broker_accounts())
     active = [a for a in accs if a["is_active"]]
-    assert len(active) == 1 and active[0]["login"] == 111
+    assert active == []
 
 
 def test_switch_active_rejects_real_account(engine):
@@ -282,11 +315,13 @@ def test_switch_active_rejects_real_account(engine):
             BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
         )
     )
+    _set_active_account(111)
     r2 = _run(
         connect_broker_account(
             BrokerConnectRequest(server="S2", login=222, password="p2", broker_name="B", account_type="REAL")
         )
     )
+    _set_active_account(111)
 
     with pytest.raises(Exception):
         _run(switch_active_broker(BrokerSwitchRequest(account_id=r2["account"]["id"])))
@@ -315,6 +350,7 @@ def test_switch_snapshot_failure_restores_runtime_references_and_disconnects_can
             BrokerConnectRequest(server="OldServer", login=111, password="old", broker_name="Old", account_type="DEMO")
         )
     )
+    _set_active_account(111)
     target = _run(
         connect_broker_account(
             BrokerConnectRequest(server="FakeDemoServer", login=222, password="target", broker_name="Target", account_type="DEMO")
@@ -351,6 +387,7 @@ def test_switch_probe_exception_keeps_persisted_account_and_runtime_unchanged(en
             BrokerConnectRequest(server="OldServer", login=111, password="old", broker_name="Old", account_type="DEMO")
         )
     )
+    _set_active_account(111)
     target = _run(
         connect_broker_account(
             BrokerConnectRequest(server="FakeDemoServer", login=222, password="target", broker_name="Target", account_type="DEMO")
@@ -385,6 +422,7 @@ def test_switch_persists_target_only_after_validated_demo_snapshot(engine, monke
             BrokerConnectRequest(server="OldServer", login=111, password="old", broker_name="Old", account_type="DEMO")
         )
     )
+    _set_active_account(111)
     target = _run(
         connect_broker_account(
             BrokerConnectRequest(server="FakeDemoServer", login=222, password="target", broker_name="Target", account_type="DEMO")
@@ -418,6 +456,7 @@ def test_switch_failure_restores_active(engine):
             BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
         )
     )
+    _set_active_account(111)
     r2 = _run(
         connect_broker_account(
             BrokerConnectRequest(server="S2", login=222, password="p2", broker_name="B", account_type="REAL")
@@ -443,6 +482,7 @@ def test_delete_active_clears_selection_without_activating_another_account(engin
             BrokerConnectRequest(server="S2", login=222, password="p2", broker_name="B", account_type="REAL")
         )
     )
+    _set_active_account(111)
     res = _run(delete_broker_account(r1["account"]["id"]))
     assert res["success"] is True
     assert res["active_account_cleared"] is True
@@ -460,6 +500,7 @@ def test_delete_active_rejected_while_engine_is_running(engine):
             BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
         )
     )
+    _set_active_account(111)
     engine.running = True
     with pytest.raises(Exception):
         _run(delete_broker_account(account["account"]["id"]))
