@@ -405,8 +405,7 @@ class Engine:
         return self.symbols
 
     def _run_async_loop_thread(self):
-
-        """Démarre la boucle d'événements asyncio dans le thread dédié avec capture des exceptions fatales."""
+        """Démarre la boucle asyncio avec invalidation fail-closed sur échec de connexion."""
         try:
             if not self.connector.connect():
                 logging.error("[Engine] Échec de connexion au broker dans le thread dédié.")
@@ -414,20 +413,22 @@ class Engine:
                 self.is_ready = False
                 SystemReadiness.set_engine_ready(False, "Reconnexion du thread refusée")
                 SystemReadiness.set_broker_ready(False, "Reconnexion du thread refusée")
-                invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
-        if callable(invalidate_snapshot):
-            invalidate_snapshot()
+                invalidate_snapshot = getattr(
+                    getattr(self, "state_manager", None), "invalidate_snapshot", None
+                )
+                if callable(invalidate_snapshot):
+                    invalidate_snapshot()
                 if self.notifier:
                     try:
                         self.notifier.notify_critical_event(
                             "MT5_DISCONNECT",
                             reason="Broker connection lost or account unavailable",
-                            details=f"Connector.connected={getattr(self.connector, 'connected', False)}, Account={self.state_manager.account is not None}"
+                            details=f"Connector.connected={getattr(self.connector, 'connected', False)}, Account={getattr(self.state_manager, 'account', None) is not None}"
                         )
                     except Exception as notif_err:
                         logging.error(f"[Engine] Erreur dispatch MT5_DISCONNECT: {notif_err}")
                 return
-                
+
             asyncio.run(self._async_run_loop())
         except Exception as e:
             logging.critical(f"[Engine] 💥 Crash fatal dans le thread du moteur : {e}", exc_info=True)
@@ -435,9 +436,11 @@ class Engine:
             self.is_ready = False
             SystemReadiness.set_engine_ready(False, "Crash fatal du thread Engine")
             SystemReadiness.set_broker_ready(False, "Readiness invalidée après crash Engine")
-            invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
-        if callable(invalidate_snapshot):
-            invalidate_snapshot()
+            invalidate_snapshot = getattr(
+                getattr(self, "state_manager", None), "invalidate_snapshot", None
+            )
+            if callable(invalidate_snapshot):
+                invalidate_snapshot()
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
