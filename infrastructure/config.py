@@ -8,6 +8,7 @@ class AppConfig(BaseSettings):
     ACTIVE_BROKER: str = Field("xm")
     BROKER_MODE: str = Field("local_mt5")
     SIMULATION_MODE: bool = Field(True)
+    BROKER_STATE_MAX_AGE_SECONDS: float = Field(90.0, ge=1.0, description="Âge maximal admis pour le snapshot complet compte/positions")
     API_SECRET_KEY: str = Field("")
 
     # ── Multi-Symbole ─────────────────────────────────────────────────────────
