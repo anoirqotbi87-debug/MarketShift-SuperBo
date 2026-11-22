@@ -256,19 +256,24 @@ class Engine:
             self.notifier.start()
 
         # 1. Initialize MT5 in the MAIN thread (prevents deadlock)
-        if not self.connector.connect():
-            SystemReadiness.set_broker_ready(False, "Échec de connexion initiale")
-            SystemReadiness.set_engine_ready(False, "Démarrage refusé: broker indisponible")
+        try:
+            broker_connected = self.connector.connect()
+        except Exception as connect_error:
+            broker_connected = False
+            logging.error(f"[Engine] Connexion broker refusée/échouée: {type(connect_error).__name__}")
+        if not broker_connected:
+            SystemReadiness.set_broker_ready(False, "Échec ou refus de connexion initiale")
+            SystemReadiness.set_engine_ready(False, "Démarrage refusé: broker indisponible ou non autorisé")
             logging.error("[Engine] Échec de connexion au broker (Main Thread).")
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
                         "MT5_DISCONNECT",
                         reason="Engine failed to connect to broker during startup (Main Thread)",
-                        details="Initial connection attempt in Engine.start() failed"
+                        details="Initial connection attempt failed or was refused by safety policy"
                     )
                 except Exception as notif_err:
-                    logging.error(f"[Engine] Erreur notification MT5_DISCONNECT: {notif_err}")
+                    logging.error(f"[Engine] Erreur dispatch MT5_DISCONNECT: {notif_err}")
             return False
 
         # Une connexion transport seule ne suffit pas : l'identité/état du compte
