@@ -187,3 +187,20 @@ def test_order_worker_discards_queued_order_while_paused():
         engine.connector.execute_order.assert_not_called()
 
     asyncio.run(scenario())
+
+
+def test_invalidate_snapshot_clears_account_positions_and_freshness():
+    connector = MagicMock()
+    connector.connected = True
+    connector.get_account_info.return_value = _account(123)
+    connector.get_positions.return_value = []
+    manager = StateManager(connector)
+    assert manager.update_state() is True
+    assert manager.is_fresh(90.0) is True
+
+    manager.invalidate_snapshot()
+
+    assert manager.account is None
+    assert manager.positions == []
+    assert manager.is_fresh(90.0) is False
+    assert manager._last_update == 0.0
