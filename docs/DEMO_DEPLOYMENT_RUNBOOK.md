@@ -33,7 +33,13 @@ Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `do
 
 1. Utiliser un Windows propre et dédié, avec une version MT5 du courtier installée.
 2. Installer Python 3.11 et les dépendances du dépôt.
-3. Préparer un fichier `.env` local, non versionné, contenant au minimum :
+3. Copier le modèle de préparation puis éditer le fichier local :
+   ```powershell
+   Copy-Item .\\config\\demo.env.example .env
+   notepad .env
+   ```
+   Remplacer toutes les valeurs `REPLACE_*` par les valeurs exactes du compte DEMO et une clé API aléatoire robuste. Ne jamais commiter le fichier `.env`.
+4. Le fichier doit contenir au minimum :
    - `ENVIRONMENT=staging`
    - `BROKER_MODE=local_mt5`
    - `DEMO_TRADING_ENABLED=false` au stade de préparation
