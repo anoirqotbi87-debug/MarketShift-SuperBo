@@ -8,6 +8,11 @@ Ce document décrit une procédure de préparation. Il ne vaut pas autorisation 
 
 ## Architecture cible pour le premier pilote démo
 
+**Déploiement strictement mono-instance sur Windows pour le premier pilote.** Lancer un seul processus `python main.py`; ne pas démarrer plusieurs copies du backend, ne pas activer plusieurs workers Uvicorn et ne pas répliquer le service.
+
+Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `docker-compose.yml` Linux. Le script VPS cherche `terminal64.exe`, mais l'image ne configure pas Wine ni un pont MT5 Windows vérifié. Ce chemin Docker/VPS n'est donc pas une preuve de compatibilité MT5 et ne doit pas être utilisé pour le premier pilote. Le premier pilote doit s'exécuter directement sur Windows avec le terminal MT5 installé localement.
+
+
 - Hôte Windows dédié avec MetaTrader 5 installé et connecté au compte démo désigné.
 - Une seule instance du processus MarketShift-SuperBot.
 - Mode broker `local_mt5`; ne pas utiliser MetaApi pour le premier pilote tant que la certification démo MetaApi n'est pas implémentée.
@@ -56,9 +61,12 @@ Ce document décrit une procédure de préparation. Il ne vaut pas autorisation 
 
 ## Limites et blocages connus
 
+0. **Déploiement** : le dépôt a un démarrage Uvicorn mono-worker par défaut dans `main.py`, mais plusieurs processus/instances restent possibles si l'opérateur démarre plusieurs copies. Le verrou de transition broker étant process-local, une seule instance est une condition obligatoire pour le pilote initial.
+
 1. Le verrou de gestion des comptes est process-local : il ne protège pas plusieurs processus/instances. Le premier pilote doit donc rester strictement mono-instance jusqu'à mise en place d'une coordination interprocessus.
 2. La configuration SQLite présente une divergence historique entre le chemin contrôlé par la readiness et le chemin réellement utilisé par SQLAlchemy. La correction de persistance relève du chantier BRC-02 et ne doit pas être faite sans extension de périmètre.
 3. MetaApi ne fournit pas actuellement de preuve démo exploitable par le contrôle fail-closed; ne pas l'utiliser pour le pilote.
+4. **Persistance SQLite** : `infrastructure/database.py` lie SQLAlchemy à `marketshift.db`, tandis que la readiness/idempotence utilise historiquement `Config.SQLITE_DB_PATH` et un chemin par défaut distinct. Cette divergence doit être résolue dans le chantier BRC-02 avant toute qualification de persistance. Aucun changement DB n'est inclus dans ce runbook.
 4. Les délais réels MT5, les retcodes, les stops_level, les volumes minimums et la réconciliation après timeout ne sont pas certifiés par CI.
 5. Le champ historique `SIMULATION_MODE` n'est pas un mécanisme de simulation d'ordres broker. Le verrou effectif d'autorisation d'envoi démo est `DEMO_TRADING_ENABLED`.
 
