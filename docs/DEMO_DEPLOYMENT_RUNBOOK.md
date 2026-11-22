@@ -36,6 +36,11 @@ Ce document décrit une procédure de préparation. Il ne vaut pas autorisation 
    - une `API_SECRET_KEY` robuste d'au moins 32 caractères, générée localement
 4. Ne jamais ajouter le fichier `.env` aux commits, tickets, captures d'écran ou prompts externes.
 5. Garder le terminal et le compte broker hors de portée d'autres processus et utilisateurs.
+6. Depuis la racine du dépôt, lancer le preflight sans connexion broker :
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\\scripts\\demo_preflight.ps1
+   ```
+   Le script vérifie Windows, Python 3.11, Git, la présence et l'exclusion Git de `.env`, la configuration de préparation et les dépendances. Il n'initialise pas MT5 et n'envoie aucun ordre.
 
 ## Contrôles obligatoires avant toute activation
 
