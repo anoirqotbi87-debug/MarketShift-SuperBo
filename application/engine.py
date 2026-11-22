@@ -213,7 +213,8 @@ class Engine:
         """Vérifie l'intégrité et la disponibilité du stockage SQLite au démarrage (Palier A - Réserve 2)."""
         import os
         import sqlite3
-        db_path = getattr(Config, "SQLITE_DB_PATH", "bot_database.db")
+        raw_db_path = getattr(Config, "SQLITE_DB_PATH", "marketshift.db")
+        db_path = os.path.expanduser(raw_db_path)
         is_ok = True
         reason = "Stockage SQLite opérationnel"
 

@@ -68,7 +68,7 @@ Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `do
 ## Limites et blocages connus
 
 1. **Déploiement multi-processus** : le dépôt démarre Uvicorn avec un worker par défaut dans `main.py`, mais plusieurs processus/instances restent possibles si plusieurs copies du backend sont lancées. Le verrou de transition broker est process-local; le premier pilote doit donc rester strictement mono-instance.
-2. **Persistance SQLite** : `infrastructure/database.py` lie SQLAlchemy à `marketshift.db`, tandis que la readiness/idempotence utilise historiquement `Config.SQLITE_DB_PATH` et un chemin par défaut distinct. Cette divergence doit être résolue dans le chantier BRC-02 avant toute qualification de persistance. Aucun changement DB n'est inclus dans ce runbook.
+2. **Persistance SQLite** : `infrastructure/database.py` et `Engine._check_sqlite_readiness()` utilisent désormais le même chemin canonique `Config.SQLITE_DB_PATH` (défaut `marketshift.db`, avec `expanduser()`), `PRAGMA journal_mode=WAL`, `PRAGMA synchronous=FULL` et `busy_timeout=30000`.
 3. **MetaApi** : aucune preuve démo exploitable n'est actuellement fournie par `AccountInfo`; ne pas utiliser MetaApi pour le premier pilote.
 4. **Certification broker** : les délais réels MT5, les retcodes, les `stops_level`, les volumes minimums et la réconciliation après timeout ne sont pas certifiés par CI.
 5. Le champ historique `SIMULATION_MODE` n'est pas un mécanisme de simulation d'ordres broker. Le verrou effectif d'autorisation d'envoi démo est `DEMO_TRADING_ENABLED`.

@@ -15,6 +15,8 @@ Couvre:
 import asyncio
 import pytest
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from unittest.mock import AsyncMock, MagicMock, patch, PropertyMock
 
@@ -26,6 +28,8 @@ from infrastructure.config import Config, AppConfig
 from api.server import (
     app,
     IdempotencyBlockedError,
+    IdempotencyPersistenceError,
+    _fetch_idempotency_row,
     _derive_order_magic,
     IdempotencyStore,
     idempotency_store,
@@ -172,17 +176,15 @@ def test_store_blocks_key_already_processing():
         store.create_process("k-processing", {"symbol": "EURUSD"})
 
 
-def test_store_allows_retry_after_failed():
+def test_store_allows_retry_after_failed(client):
     """Un statut FAILED (ordre explicitement rejeté/introuvable) autorise une nouvelle
-    tentative avec la même clé (magic/commentaire préservés par l'uniité du magic)."""
+    tentative avec la même clé dans la base SQLite isolée de test."""
     store = IdempotencyStore()
-    with patch("api.server._persist_idempotency_record", return_value=True):
-        store.create_process("k-failed-init", {"symbol": "EURUSD"})
+    store.create_process("k-failed-init", {"symbol": "EURUSD"})
     store.update_status("k-failed-init", "FAILED", reason="introuvable")
-    with patch("api.server._fetch_idempotency_row", return_value=None):
-        with patch("api.server._persist_idempotency_record", return_value=True):
-            # Ne lève pas : retry autorisé après FAILED
-            store.create_process("k-failed-init", {"symbol": "EURUSD"})
+    # Ne lève pas : retry autorisé atomiquement après FAILED
+    store.create_process("k-failed-init", {"symbol": "EURUSD"})
+    assert store.get("k-failed-init")["status"] == "PROCESSING"
 
 
 def test_trade_with_idem_key_uses_derived_magic_and_ms_comment(client):
@@ -313,7 +315,7 @@ def test_trade_fails_closed_when_persistence_unavailable(client):
         mock_engine._get_pip_value.return_value = 10.0
         mock_engine.connector.get_positions.return_value = []
 
-        with patch("api.server._persist_idempotency_record", return_value=False):
+        with patch("api.server._claim_idempotency_record", return_value=None):
             res = _post_trade(client, idem_key="op-db-down")
             assert res.status_code == 503, res.text
             assert "FAIL-CLOSED" in res.json().get("detail", "") or "persistance" in res.json().get("detail", "")
@@ -694,3 +696,98 @@ def test_trade_rejects_invalid_symbol_quote_422(client):
         res = _post_trade(client)
         assert res.status_code == 422, res.text
         mock_engine.connector.execute_order.assert_not_called()
+
+# ---------------------------------------------------------------------------
+# 8. Atomicité SQLite multi-instance et échec de persistance des transitions
+# ---------------------------------------------------------------------------
+
+def test_two_store_instances_cannot_claim_same_new_key_concurrently(client):
+    stores = [IdempotencyStore(), IdempotencyStore()]
+    barrier = threading.Barrier(2)
+    payload = {"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "magic": 123}
+    def claim(store):
+        barrier.wait(timeout=5)
+        try:
+            store.create_process("race-new-key", payload)
+            return "CLAIMED"
+        except IdempotencyBlockedError:
+            return "BLOCKED"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(claim, stores))
+    assert sorted(outcomes) == ["BLOCKED", "CLAIMED"]
+
+
+def test_two_store_instances_cannot_both_retry_failed_key_concurrently(client):
+    initial = IdempotencyStore()
+    initial.create_process("race-failed-key", {"symbol": "EURUSD", "magic": 456})
+    initial.update_status("race-failed-key", "FAILED", reason="explicit broker rejection")
+    stores = [IdempotencyStore(), IdempotencyStore()]
+    barrier = threading.Barrier(2)
+    payload = {"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "magic": 456}
+    def claim(store):
+        barrier.wait(timeout=5)
+        try:
+            store.create_process("race-failed-key", payload)
+            return "CLAIMED"
+        except IdempotencyBlockedError:
+            return "BLOCKED"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(claim, stores))
+    assert sorted(outcomes) == ["BLOCKED", "CLAIMED"]
+    row = _fetch_idempotency_row("race-failed-key")
+    assert row is not None and row.status == "PROCESSING"
+
+
+def test_update_status_persistence_failure_does_not_mutate_memory(client):
+    store = IdempotencyStore()
+    store.create_process("status-write-failure", {"symbol": "EURUSD"})
+    with patch("api.server._persist_idempotency_record", return_value=False):
+        with pytest.raises(IdempotencyPersistenceError):
+            store.update_status("status-write-failure", "CONFIRMED", ticket=98765)
+    record = store.get("status-write-failure")
+    assert record is not None
+    assert record["status"] == "PROCESSING"
+    assert record.get("ticket") is None
+
+
+def test_trade_fails_closed_on_real_sqlite_table_missing(client, tmp_path):
+    """Une vraie panne SQLite (table absente) bloque POST /trade en 503 avant execute_order."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    broken_engine = create_engine(f"sqlite:///{tmp_path / 'broken.db'}", connect_args={"check_same_thread": False})
+    BrokenSession = sessionmaker(autocommit=False, autoflush=False, bind=broken_engine)
+
+    with patch("infrastructure.database.SessionLocal", BrokenSession),             patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
+        mock_engine.kill_switch.is_triggered = False
+        mock_engine.pretrade_validator.validate_signal.return_value = True
+        mock_engine.state_manager.account = _account()
+        mock_engine.state_manager.positions = []
+        mock_engine.connector.get_symbol_info.return_value = make_symbol_info()
+        mock_engine._get_pip_size.return_value = 0.0001
+        mock_engine._get_pip_value.return_value = 10.0
+        mock_engine.connector.get_positions.return_value = []
+
+        res = _post_trade(client, idem_key="op-real-sqlite-err")
+        assert res.status_code == 503, res.text
+        mock_engine.connector.execute_order.assert_not_called()
+
+
+def test_update_status_persists_pre_existing_tickets_in_sqlite(client):
+    """pre_existing_tickets passé via update_status(**extra) doit être persisté en SQLite."""
+    import json
+    from infrastructure.database import SessionLocal
+    from infrastructure.models import IdempotencyRecord
+
+    store = IdempotencyStore()
+    store.create_process("k-pre-tickets", {"symbol": "EURUSD", "pre_existing_tickets": [101]})
+    store.update_status("k-pre-tickets", "INDETERMINATE", pre_existing_tickets=[101, 202])
+
+    db = SessionLocal()
+    try:
+        row = db.get(IdempotencyRecord, "k-pre-tickets")
+        assert row is not None
+        assert json.loads(row.pre_existing_tickets) == [101, 202]
+    finally:
+        db.close()

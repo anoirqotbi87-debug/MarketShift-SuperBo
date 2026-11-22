@@ -28,14 +28,7 @@ from fastapi.security.api_key import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
-from infrastructure.config import Config, AppConfig
-from pydantic.fields import FieldInfo
-
-if "SQLITE_DB_PATH" not in AppConfig.model_fields:
-    AppConfig.model_fields["SQLITE_DB_PATH"] = FieldInfo.from_annotation(str)
-    AppConfig.SQLITE_DB_PATH = "bot_database.db"
-    Config.SQLITE_DB_PATH = "bot_database.db"
-
+from infrastructure.config import Config
 from application.engine import Engine
 from core.interfaces import OrderType, Signal, SystemReadiness
 from infrastructure.database import SessionLocal, get_db
@@ -1103,18 +1096,16 @@ class IdempotencyBlockedError(RuntimeError):
         self.status = status
 
 
-class IdempotencyPersistenceError(RuntimeError):
-    """La persistance n'a pas pu être garantie : l'exécution est refusée (fail-closed)."""
+class IdempotencyPersistenceError(HTTPException):
+    """Échec de persistance: opération refusée en HTTP 503 (fail-closed)."""
+
+    def __init__(self, idem_key: str):
+        super().__init__(status_code=503, detail=f"VERROU FAIL-CLOSED : persistance SQLite impossible pour idem_key {idem_key!r}.")
+        self.idem_key = idem_key
 
 
 def _persist_idempotency_record(idem_key: str, status: str, payload: Optional[Dict[str, Any]] = None, **extra: Any) -> bool:
-    """Persiste un enregistrement dans la table idempotency_records.
-
-    Pour les ordres, la persistance n'est PAS facultative : si cet appel échoue,
-    le magasin refusera d'exécuter (garantie anti-doublon impossible).
-    Retourne True si l'écriture a été confirmée (commit), False sinon.
-    Cette fonction n'est jamais bloquante : toute erreur est convertie en False.
-    """
+    """Met à jour exclusivement une clé déjà revendiquée en base; aucun INSERT implicite."""
     try:
         from infrastructure.database import SessionLocal
         from infrastructure.models import IdempotencyRecord
@@ -1122,23 +1113,20 @@ def _persist_idempotency_record(idem_key: str, status: str, payload: Optional[Di
         try:
             row = db.get(IdempotencyRecord, idem_key)
             if row is None:
-                row = IdempotencyRecord(idem_key=idem_key)
-                db.add(row)
+                return False
             payload = payload or {}
             row.status = status
-            row.symbol = payload.get("symbol") or getattr(row, "symbol", None)
-            row.direction = payload.get("direction") or getattr(row, "direction", None)
-            row.volume = payload.get("volume") or getattr(row, "volume", None)
-            row.sl_price = payload.get("sl_price") or getattr(row, "sl_price", None)
-            row.tp_price = payload.get("tp_price") or getattr(row, "tp_price", None)
-            row.magic = payload.get("magic") or extra.get("magic") or getattr(row, "magic", 0)
-            row.order_comment = payload.get("order_comment") or extra.get("order_comment") or getattr(row, "order_comment", "")
-            row.ticket = extra.get("ticket") or getattr(row, "ticket", None)
-            row.pre_snapshot_ok = payload.get("pre_snapshot_ok", getattr(row, "pre_snapshot_ok", False))
-            pre_list = payload.get("pre_existing_tickets") or extra.get("pre_existing_tickets") or []
-            if isinstance(pre_list, list):
-                row.pre_existing_tickets = json.dumps(pre_list, ensure_ascii=False)
-            row.reason = extra.get("reason")
+            for field in ("symbol", "direction", "volume", "sl_price", "tp_price", "magic", "order_comment", "pre_snapshot_ok"):
+                if field in payload:
+                    setattr(row, field, payload[field])
+            if "pre_existing_tickets" in extra:
+                row.pre_existing_tickets = json.dumps(extra["pre_existing_tickets"] or [], ensure_ascii=False)
+            elif "pre_existing_tickets" in payload:
+                row.pre_existing_tickets = json.dumps(payload["pre_existing_tickets"] or [], ensure_ascii=False)
+            if "ticket" in extra:
+                row.ticket = extra["ticket"]
+            if "reason" in extra:
+                row.reason = extra["reason"]
             if status == ORDER_STATUS_CONFIRMED and not row.confirmed_at:
                 row.confirmed_at = datetime.datetime.utcnow()
             db.commit()
@@ -1146,9 +1134,47 @@ def _persist_idempotency_record(idem_key: str, status: str, payload: Optional[Di
             db.close()
         return True
     except Exception as e:
-        logging.error(f"[API] Persistance idempotence {idem_key!r} indisponible (écriture refusée, fail-closed) : {e}")
+        logging.error(f"[API] Persistance idempotence {idem_key!r} indisponible (fail-closed) : {e}")
         return False
 
+
+def _claim_idempotency_record(idem_key: str, payload: Dict[str, Any]) -> Optional[bool]:
+    """Revendication atomique: INSERT ou transition FAILED -> PROCESSING.
+
+    True = revendication obtenue; False = clé déjà détenue; None = erreur SQLite.
+    """
+    try:
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+        from infrastructure.database import SessionLocal
+        from infrastructure.models import IdempotencyRecord
+        values = {
+            "idem_key": idem_key, "status": ORDER_STATUS_PROCESSING,
+            "symbol": payload.get("symbol"), "direction": payload.get("direction"),
+            "volume": payload.get("volume"), "sl_price": payload.get("sl_price"),
+            "tp_price": payload.get("tp_price"), "magic": payload.get("magic", 0),
+            "order_comment": payload.get("order_comment", ""),
+            "pre_snapshot_ok": payload.get("pre_snapshot_ok", False),
+            "pre_existing_tickets": json.dumps(payload.get("pre_existing_tickets") or [], ensure_ascii=False),
+            "ticket": None, "reason": None, "confirmed_at": None,
+            "created_at": datetime.datetime.utcnow(),
+        }
+        table = IdempotencyRecord.__table__
+        stmt = sqlite_insert(IdempotencyRecord).values(**values)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[table.c.idem_key],
+            set_={key: value for key, value in values.items() if key != "idem_key"},
+            where=(table.c.status == ORDER_STATUS_FAILED),
+        )
+        db = SessionLocal()
+        try:
+            result = db.execute(stmt)
+            db.commit()
+            return result.rowcount == 1
+        finally:
+            db.close()
+    except Exception as e:
+        logging.error(f"[API] Revendication atomique idempotence {idem_key!r} impossible : {e}")
+        return None
 
 def _fetch_idempotency_row(idem_key: str) -> Optional[Any]:
     """Lit la ligne persistée d'une clé, ou None si absente / erreur de lecture."""
@@ -1179,59 +1205,39 @@ class IdempotencyStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._records: Dict[str, Dict[str, Any]] = {}
-        self.db_path = getattr(Config, "SQLITE_DB_PATH", "bot_database.db")
+        self.db_path = Config.SQLITE_DB_PATH
 
     def clear(self) -> None:
         with self._lock:
             self._records.clear()
 
     def create_process(self, idem_key: str, payload: Dict[str, Any]) -> None:
-        """Enregistre la clé en PROCESSING (persistance OBLIGATOIRE).
-
-        Lève :
-          - IdempotencyBlockedError   si la clé existe déjà (mémoire ou table) avec un
-                                      statut non-FAILED (ré-exécution interdite),
-          - IdempotencyPersistenceError si l'écriture persistée échoue (fail-closed).
-        """
+        """Revendiquer la clé de façon atomique avant toute soumission broker."""
         with self._lock:
             mem = self._records.get(idem_key)
-            if mem is not None:
-                st = mem.get("status")
-                if st != ORDER_STATUS_FAILED:
-                    raise IdempotencyBlockedError(idem_key, st or ORDER_STATUS_PROCESSING)
-                # FAILED : retry autorisé, on repart d'une page blanche
-                del self._records[idem_key]
-
-            # Restauration inter-processus : une clé déjà persistée (même en cours)
-            # prouve qu'un ordre a déjà été soumis pour cette clé.
-            row = _fetch_idempotency_row(idem_key)
-            if row is not None:
-                st = row.status or ""
-                if st != ORDER_STATUS_FAILED:
-                    raise IdempotencyBlockedError(idem_key, st)
-                # FAILED persisté : on autorise le retry APRÈS capture de la ligne existante
-                # pour préserver l'unicité du magic (voir update ci-dessous).
-
-        # Persistance OBLIGATOIRE avant exécution : si elle échoue, l'ordre est REFUSÉ.
-        if not _persist_idempotency_record(idem_key, ORDER_STATUS_PROCESSING, payload):
+            if mem is not None and mem.get("status") != ORDER_STATUS_FAILED:
+                raise IdempotencyBlockedError(idem_key, mem.get("status") or ORDER_STATUS_PROCESSING)
+        claimed = _claim_idempotency_record(idem_key, payload)
+        if claimed is None:
             raise IdempotencyPersistenceError(idem_key)
-
+        if not claimed:
+            row = _fetch_idempotency_row(idem_key)
+            if row is None:
+                raise IdempotencyPersistenceError(idem_key)
+            raise IdempotencyBlockedError(idem_key, row.status or ORDER_STATUS_PROCESSING)
         with self._lock:
-            record = self._records.setdefault(idem_key, {})
-            record.setdefault("status", ORDER_STATUS_PROCESSING)
-            # Modifications uniquement si l'ordre n'a pas déjà été confirmé/échoué
-            if record["status"] not in (ORDER_STATUS_CONFIRMED, ORDER_STATUS_FAILED):
-                record.update(payload)
-                record["status"] = ORDER_STATUS_PROCESSING
-            if row is not None and row.status == ORDER_STATUS_FAILED:
-                record.setdefault("was_failed_retry", True)
+            record = dict(payload)
+            record["status"] = ORDER_STATUS_PROCESSING
+            self._records[idem_key] = record
 
     def update_status(self, idem_key: str, status: str, **extra: Any) -> None:
+        # Ne jamais annoncer en mémoire un état qui n'a pas été confirmé par SQLite.
+        if not _persist_idempotency_record(idem_key, status, **extra):
+            raise IdempotencyPersistenceError(idem_key)
         with self._lock:
             record = self._records.setdefault(idem_key, {})
             record["status"] = status
             record.update(extra)
-        _persist_idempotency_record(idem_key, status, **extra)
 
     def get(self, idem_key: str) -> Optional[Dict[str, Any]]:
         with self._lock:
