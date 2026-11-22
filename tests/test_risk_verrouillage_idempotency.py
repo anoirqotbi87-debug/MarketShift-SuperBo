@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 
 from core.interfaces import OrderType, PositionInfo, AccountInfo, SystemReadiness
 from infrastructure.broker_router import BrokerRouter
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 from api.server import (
     app,
     IdempotencyBlockedError,
@@ -37,7 +37,8 @@ def readiness_prerequisites():
     SystemReadiness.set_storage_ready(True, "Test prerequisite")
     SystemReadiness.set_engine_ready(True, "Test prerequisite")
     SystemReadiness.set_broker_ready(True, "Test prerequisite")
-    yield
+    with patch.object(AppConfig, "get_broker_credentials", return_value=(123, "unused", "DemoServer")):
+        yield
     SystemReadiness.reset()
 
 
@@ -88,6 +89,7 @@ def _account():
         margin_level=500.0,
         currency="USD",
         server="DemoServer",
+        trade_mode=0,
     )
 
 
