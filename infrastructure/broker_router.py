@@ -131,6 +131,26 @@ class BrokerRouter(IBrokerConnector):
             raise RuntimeError("Le broker actif a retourné un snapshot positions nul")
         return positions
 
+    def _active_account_is_authorized(self) -> bool:
+        """Autorise les opérations uniquement sur le compte démo explicitement configuré."""
+        if not self.connected:
+            return False
+        try:
+            from infrastructure.config import Config
+            expected_login, _password, expected_server = Config.get_broker_credentials()
+            account = self._active_broker.get_account_info()
+            if account is None or account.is_certified_demo is not True:
+                return False
+            return bool(
+                int(expected_login or 0) > 0
+                and int(account.login) == int(expected_login)
+                and str(account.server).strip().casefold()
+                == str(expected_server or "").strip().casefold()
+            )
+        except Exception as exc:
+            logging.error(f"[BrokerRouter] Validation identité compte impossible: {type(exc).__name__}")
+            return False
+
     def execute_order(self, symbol: str, order_type: OrderType, volume: float, sl: float = 0.0, tp: float = 0.0, magic: int = 0, comment: str = "") -> Optional[Dict[str, Any]]:
         # Failover pré-envoi UNIQUEMENT si le primaire est CERTAINEMENT indisponible
         # (déconnecté avant tout appel à execute_order). Un timeout/exécution ambiguë
@@ -141,6 +161,10 @@ class BrokerRouter(IBrokerConnector):
             logging.warning("[BrokerRouter] Primaire déconnecté avant envoi : bascule failover.")
             if self._switch_to_fallback():
                 return self._active_broker.execute_order(symbol, order_type, volume, sl, tp, magic, comment)
+            return None
+
+        if not self._active_account_is_authorized():
+            logging.error("[BrokerRouter] Ordre refusé: compte actif non certifié démo ou identité inattendue.")
             return None
 
         # Capture de l'état initial des tickets sur le broker principal pour éviter tout faux positif.
@@ -228,20 +252,17 @@ class BrokerRouter(IBrokerConnector):
         return result
 
     def close_position(self, ticket: int) -> bool:
-        # La clôture de position est spécifique au courtier où elle a été ouverte.
-        # On tente d'abord sur l'actif, sinon sur l'autre.
-        success = self._active_broker.close_position(ticket)
-        if not success:
-            other_broker = self.fallback if self._active_broker == self.primary else self.primary
-            return other_broker.close_position(ticket)
-        return success
+        # Un ticket n'est pas globalement unique entre brokers: aucun routage croisé.
+        if not self._active_account_is_authorized():
+            logging.error("[BrokerRouter] Clôture refusée: compte actif non certifié démo ou identité inattendue.")
+            return False
+        return bool(self._active_broker.close_position(ticket))
 
     def modify_position(self, ticket: int, symbol: str, new_sl: float) -> bool:
-        success = self._active_broker.modify_position(ticket, symbol, new_sl)
-        if not success:
-            other_broker = self.fallback if self._active_broker == self.primary else self.primary
-            return other_broker.modify_position(ticket, symbol, new_sl)
-        return success
+        if not self._active_account_is_authorized():
+            logging.error("[BrokerRouter] Modification refusée: compte actif non certifié démo ou identité inattendue.")
+            return False
+        return bool(self._active_broker.modify_position(ticket, symbol, new_sl))
 
     def get_historical_data(self, symbol: str, timeframe: int, num_candles: int) -> Optional[Any]:
         data = self._active_broker.get_historical_data(symbol, timeframe, num_candles)
