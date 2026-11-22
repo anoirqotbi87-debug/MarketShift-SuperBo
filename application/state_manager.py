@@ -34,6 +34,12 @@ class StateManager:
         self._last_update = time.monotonic()
         return True
 
+    def invalidate_snapshot(self) -> None:
+        """Efface tout état broker mis en cache avant une transition de compte."""
+        self._account_info = None
+        self._positions = []
+        self._last_update = 0.0
+
     def is_fresh(self, max_age_seconds: float) -> bool:
         """Retourne True uniquement si une photographie complète et récente existe."""
         try:
