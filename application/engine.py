@@ -397,6 +397,9 @@ class Engine:
 
     def stop(self):
         self.running = False
+        self.is_ready = False
+        SystemReadiness.set_engine_ready(False, "Engine arrêté")
+        SystemReadiness.set_broker_ready(False, "Broker déconnecté")
         self.news_filter.stop()
         self.ml_trainer.stop()
         if self._thread:
