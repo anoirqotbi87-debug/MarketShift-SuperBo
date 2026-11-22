@@ -528,11 +528,15 @@ class ControlCommand(BaseModel):
 
 @app.post("/control")
 def control_bot(cmd: ControlCommand, api_key: str = Depends(verify_api_key)):
-    if not ServerReadiness.is_ready() or (_engine and not getattr(_engine, "is_ready", True)):
-        raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
-
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
+
+    # Les commandes d'arrêt restent disponibles même si le système n'est pas prêt.
+    # Les commandes de reprise/réarmement exigent une readiness complète.
+    if cmd.action in ("resume", "reset_kill") and (
+        not ServerReadiness.is_ready() or not getattr(_engine, "is_ready", False)
+    ):
+        raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
 
     if cmd.action == "pause":
         _engine.state_manager.pause()
