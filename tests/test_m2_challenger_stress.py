@@ -433,6 +433,8 @@ class TestChallenge4FailSafeMode:
         engine.running = True
         engine.order_queue = asyncio.Queue()
         engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
         monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (999999, "unused", "StressServer"))
         assert engine.state_manager.update_state() is True
 
