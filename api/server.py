@@ -1377,37 +1377,63 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
         raise HTTPException(status_code=422, detail="Sécurité Trading : Stop Loss nul ou invalide interdit.")
 
     # 2. Validation par le PreTradeValidator (Sanity checks, marge, rate-limit, spread)
-    if hasattr(_engine, "pretrade_validator") and _engine.pretrade_validator:
-        try:
-            account = _engine.state_manager.account
-            positions = _engine.state_manager.positions
-            sym_info = _engine.connector.get_symbol_info(req.symbol)
-            spread_pips = float(getattr(sym_info, "spread", 1.0)) * _engine._get_pip_size(req.symbol) / max(1e-5, _engine._get_pip_size(req.symbol))
-            
-            synthetic_signal = Signal(
-                symbol=req.symbol,
-                direction=order_type,
-                confidence=1.0,
-                source="Manual_API",
-                sl_pips=req.sl_pips or 20.0,
-                tp_pips=req.tp_pips or 35.0
-            )
+    validator = getattr(_engine, "pretrade_validator", None)
+    if validator is None:
+        logging.critical("[API] PreTradeValidator absent : ordre manuel refusé fail-closed.")
+        raise HTTPException(
+            status_code=503,
+            detail="Ordre rejeté (Fail-Closed) : PreTradeValidator indisponible.",
+        )
+    try:
+        account = _engine.state_manager.account
+        positions = _engine.state_manager.positions
+        sym_info = _engine.connector.get_symbol_info(req.symbol)
+        if sym_info is None:
+            raise RuntimeError("Informations de symbole indisponibles pour PreTradeValidator.")
 
-            is_valid = _engine.pretrade_validator.validate_signal(
-                signal=synthetic_signal,
-                account=account,
-                current_spread_pips=spread_pips,
-                open_positions=positions
-            )
-            if not is_valid:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Ordre rejeté par le PreTradeValidator (contrôles de risque, marge ou spread non satisfaits)."
-                )
-        except HTTPException:
-            raise
-        except Exception as e:
-            logging.error(f"[API] Erreur PreTradeValidator lors de l'ordre manuel : {e}")
+        pip_size_for_spread = float(_engine._get_pip_size(req.symbol))
+        point_for_spread = float(getattr(sym_info, "point", 0) or 0)
+        spread_points = float(getattr(sym_info, "spread", -1))
+        if (
+            not math.isfinite(pip_size_for_spread)
+            or pip_size_for_spread <= 0
+            or not math.isfinite(point_for_spread)
+            or point_for_spread <= 0
+            or not math.isfinite(spread_points)
+            or spread_points < 0
+        ):
+            raise RuntimeError("Données de spread/point invalides pour PreTradeValidator.")
+        spread_pips = spread_points * point_for_spread / pip_size_for_spread
+
+        synthetic_signal = Signal(
+            symbol=req.symbol,
+            direction=order_type,
+            confidence=1.0,
+            source="Manual_API",
+            sl_pips=req.sl_pips or 20.0,
+            tp_pips=req.tp_pips or 35.0
+        )
+
+        is_valid = validator.validate_signal(
+            signal=synthetic_signal,
+            account=account,
+            current_spread_pips=spread_pips,
+            open_positions=positions
+        )
+    except Exception as e:
+        logging.critical(
+            f"[API] PreTradeValidator indisponible ou en erreur : ordre manuel refusé fail-closed ({type(e).__name__})."
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Ordre rejeté (Fail-Closed) : validation pré-trade indisponible.",
+        ) from e
+
+    if is_valid is not True:
+        raise HTTPException(
+            status_code=400,
+            detail="Ordre rejeté par le PreTradeValidator (contrôles de risque, marge ou spread non satisfaits)."
+        )
 
     # 2.1 Contrôle de risque monétaire absolu vs capital (Garde-fou adaptatif - FAIL-CLOSED)
     try:
