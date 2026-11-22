@@ -15,6 +15,8 @@ Couvre:
 import asyncio
 import pytest
 import time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from unittest.mock import AsyncMock, MagicMock, patch, PropertyMock
 
@@ -26,6 +28,8 @@ from infrastructure.config import Config, AppConfig
 from api.server import (
     app,
     IdempotencyBlockedError,
+    IdempotencyPersistenceError,
+    _fetch_idempotency_row,
     _derive_order_magic,
     IdempotencyStore,
     idempotency_store,
@@ -694,3 +698,55 @@ def test_trade_rejects_invalid_symbol_quote_422(client):
         res = _post_trade(client)
         assert res.status_code == 422, res.text
         mock_engine.connector.execute_order.assert_not_called()
+
+# ---------------------------------------------------------------------------
+# 8. Atomicité SQLite multi-instance et échec de persistance des transitions
+# ---------------------------------------------------------------------------
+
+def test_two_store_instances_cannot_claim_same_new_key_concurrently(client):
+    stores = [IdempotencyStore(), IdempotencyStore()]
+    barrier = threading.Barrier(2)
+    payload = {"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "magic": 123}
+    def claim(store):
+        barrier.wait(timeout=5)
+        try:
+            store.create_process("race-new-key", payload)
+            return "CLAIMED"
+        except IdempotencyBlockedError:
+            return "BLOCKED"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(claim, stores))
+    assert sorted(outcomes) == ["BLOCKED", "CLAIMED"]
+
+
+def test_two_store_instances_cannot_both_retry_failed_key_concurrently(client):
+    initial = IdempotencyStore()
+    initial.create_process("race-failed-key", {"symbol": "EURUSD", "magic": 456})
+    initial.update_status("race-failed-key", "FAILED", reason="explicit broker rejection")
+    stores = [IdempotencyStore(), IdempotencyStore()]
+    barrier = threading.Barrier(2)
+    payload = {"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "magic": 456}
+    def claim(store):
+        barrier.wait(timeout=5)
+        try:
+            store.create_process("race-failed-key", payload)
+            return "CLAIMED"
+        except IdempotencyBlockedError:
+            return "BLOCKED"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(claim, stores))
+    assert sorted(outcomes) == ["BLOCKED", "CLAIMED"]
+    row = _fetch_idempotency_row("race-failed-key")
+    assert row is not None and row.status == "PROCESSING"
+
+
+def test_update_status_persistence_failure_does_not_mutate_memory(client):
+    store = IdempotencyStore()
+    store.create_process("status-write-failure", {"symbol": "EURUSD"})
+    with patch("api.server._persist_idempotency_record", return_value=False):
+        with pytest.raises(IdempotencyPersistenceError):
+            store.update_status("status-write-failure", "CONFIRMED", ticket=98765)
+    record = store.get("status-write-failure")
+    assert record is not None
+    assert record["status"] == "PROCESSING"
+    assert record.get("ticket") is None
