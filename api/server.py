@@ -1325,6 +1325,8 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
 
     if _engine.kill_switch.is_triggered:
         raise HTTPException(status_code=403, detail="KILL SWITCH IS ACTIVE")
+    if getattr(_engine.state_manager, "is_paused", False):
+        raise HTTPException(status_code=403, detail="Bot en pause: nouvelle soumission d'ordre interdite")
 
     dir_upper = req.direction.upper()
     if dir_upper not in ("BUY", "SELL"):
