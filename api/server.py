@@ -56,6 +56,20 @@ class ServerReadiness:
         return SystemReadiness.get_status_summary()
 
 
+def _engine_is_operational() -> bool:
+    """Vérifie readiness déclarée ET connectivité/compte courants au point d'entrée API."""
+    if not _engine or not ServerReadiness.is_ready():
+        return False
+    if not getattr(_engine, "is_ready", False):
+        return False
+    connector = getattr(_engine, "connector", None)
+    state_manager = getattr(_engine, "state_manager", None)
+    return bool(
+        getattr(connector, "connected", False)
+        and getattr(state_manager, "account", None) is not None
+    )
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Logger en mémoire — stocke les 200 derniers logs
 # ─────────────────────────────────────────────────────────────────────────────
