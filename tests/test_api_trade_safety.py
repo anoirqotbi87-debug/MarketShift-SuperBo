@@ -40,6 +40,29 @@ def make_symbol_info(**overrides):
     defaults.update(overrides)
     return MagicMock(**defaults)
 
+def test_trade_rejects_when_demo_submission_is_not_explicitly_enabled(client):
+    with patch.object(Config, "API_SECRET_KEY", "test_key_m01"), \
+            patch.object(Config, "DEMO_TRADING_ENABLED", False), \
+            patch("api.server._engine") as mock_engine:
+        mock_engine.is_ready = True
+        mock_engine._broker_transitioning = False
+        mock_engine.kill_switch.is_triggered = False
+        mock_engine.connector.connected = True
+        mock_engine.state_manager.account = AccountInfo(
+            login=123, balance=1000.0, equity=1000.0, free_margin=900.0,
+            margin_level=500.0, currency="USD", server="DemoServer", trade_mode=0
+        )
+        mock_engine.state_manager.is_fresh.return_value = True
+        response = client.post(
+            "/trade",
+            json={"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "sl_price": 1.0810},
+            headers={"X-API-Key": "test_key_m01"},
+        )
+        assert response.status_code == 403
+        assert "DEMO_TRADING_ENABLED" in response.json()["detail"]
+        mock_engine._execute_order_with_pause_gate.assert_not_called()
+
+
 def test_trade_without_sl_returns_422(client):
     with patch.object(Config, "API_SECRET_KEY", "test_key_m01"):
         headers = {"X-API-Key": "test_key_m01"}
