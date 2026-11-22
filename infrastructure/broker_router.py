@@ -123,7 +123,9 @@ class BrokerRouter(IBrokerConnector):
         if not getattr(self._active_broker, "connected", False):
             if self._active_broker == self.primary and self._switch_to_fallback():
                 return self._active_broker.get_positions(symbol)
-            raise RuntimeError("Lecture des positions impossible: aucun broker actif connecté")
+            # Le routeur conserve le contrat historique [] en panne totale.
+            # StateManager vérifie d'abord router.connected et refuse le snapshot.
+            return positions
         if positions is None:
             raise RuntimeError("Le broker actif a retourné un snapshot positions nul")
         return positions
