@@ -209,3 +209,31 @@ def test_trailing_stop_blocked_when_engine_not_ready_or_paused():
         eng.state_manager.is_paused = False
         eng._apply_trailing_stops()
         eng.connector.modify_position.assert_called_once_with(42, "EURUSD", 1.1050)
+
+
+def test_exness_trial_server_recognized_as_demo_and_real_rejected():
+    from infrastructure.config import AppConfig
+
+    cfg_trial = AppConfig(
+        ACTIVE_BROKER="exness",
+        EXNESS_LOGIN="123456",
+        EXNESS_PASSWORD="dummy_test_password",
+        EXNESS_SERVER="Exness-MT5Trial16",
+    )
+    assert cfg_trial.is_real_broker_configured is False
+
+    cfg_real = AppConfig(
+        ACTIVE_BROKER="exness",
+        EXNESS_LOGIN="123456",
+        EXNESS_PASSWORD="dummy_test_password",
+        EXNESS_SERVER="Exness-MT5Real16",
+    )
+    assert cfg_real.is_real_broker_configured is True
+
+    cfg_live_trial = AppConfig(
+        ACTIVE_BROKER="exness",
+        EXNESS_LOGIN="123456",
+        EXNESS_PASSWORD="dummy_test_password",
+        EXNESS_SERVER="Exness-MT5RealTrial",
+    )
+    assert cfg_live_trial.is_real_broker_configured is True

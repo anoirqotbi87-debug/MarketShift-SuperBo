@@ -77,8 +77,8 @@ if (-not [long]::TryParse($settings[$loginKey], [ref]$parsedLogin) -or $parsedLo
 }
 $serverKey = if ($activeBroker -eq "xm") { "XM_SERVER" } else { "EXNESS_SERVER" }
 $serverName = $settings[$serverKey]
-if ($serverName -notmatch '(?i)demo' -or $serverName -match '(?i)(real|live)') {
-    Stop-Check "$serverKey ('$serverName') doit désigner explicitement un serveur DEMO (jamais Real/Live)."
+if ($serverName -notmatch '(?i)(demo|trial)' -or $serverName -match '(?i)(real|live)') {
+    Stop-Check "$serverKey ('$serverName') doit désigner explicitement un serveur DEMO/Trial (jamais Real/Live)."
 }
 Write-Ok "Configuration DEMO de préparation valide pour $activeBroker (aucun secret affiché)."
 

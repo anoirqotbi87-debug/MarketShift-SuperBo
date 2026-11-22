@@ -219,7 +219,8 @@ class AppConfig(BaseSettings):
         login, password, server = self.get_broker_credentials()
         if login and password:
             server_str = str(server or "").lower()
-            if "demo" not in server_str and ("real" in server_str or "live" in server_str or server_str):
+            is_demo_name = ("demo" in server_str or "trial" in server_str) and "real" not in server_str and "live" not in server_str
+            if not is_demo_name and server_str:
                 return True
         return False
 
