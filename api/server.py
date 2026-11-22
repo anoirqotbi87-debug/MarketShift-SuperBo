@@ -561,13 +561,13 @@ def control_bot(cmd: ControlCommand, api_key: str = Depends(verify_api_key)):
         raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
 
     if cmd.action == "pause":
-        _engine.state_manager.pause()
+        _engine.pause_trading()
         return {"message": "Pausé"}
     elif cmd.action == "resume":
         _engine.state_manager.resume()
         return {"message": "Repris"}
     elif cmd.action == "kill":
-        _engine.kill_switch.activate("MANUAL_TRIGGER_API")
+        _engine.activate_kill_switch("MANUAL_TRIGGER_API")
         return {"message": "Kill Switch Activé !"}
     elif cmd.action == "reset_kill":
         try:
