@@ -439,3 +439,49 @@ def test_broker_router_connected_reflects_active_connector_state():
 
     fallback.connected = False
     assert router.connected is False
+
+
+def test_broker_router_refuses_order_on_real_or_wrong_identity_account():
+    from infrastructure.broker_router import BrokerRouter
+
+    primary = MagicMock()
+    fallback = MagicMock()
+    primary.connected = True
+    fallback.connected = True
+    primary.get_account_info.return_value = AccountInfo(
+        login=123, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="DemoServer", trade_mode=1
+    )
+    router = BrokerRouter(primary, fallback)
+
+    assert router.execute_order("EURUSD", OrderType.BUY, 0.01) is None
+    primary.execute_order.assert_not_called()
+    assert router.close_position(12345) is False
+    primary.close_position.assert_not_called()
+    fallback.close_position.assert_not_called()
+
+    primary.get_account_info.return_value = AccountInfo(
+        login=999, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="OtherDemo", trade_mode=0
+    )
+    assert router.execute_order("EURUSD", OrderType.BUY, 0.01) is None
+    primary.execute_order.assert_not_called()
+
+
+def test_broker_router_allows_only_configured_demo_identity():
+    from infrastructure.broker_router import BrokerRouter
+
+    primary = MagicMock()
+    fallback = MagicMock()
+    primary.connected = True
+    primary.get_account_info.return_value = AccountInfo(
+        login=123, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="DemoServer", trade_mode=0
+    )
+    primary.execute_order.return_value = {"ticket": 10}
+    router = BrokerRouter(primary, fallback)
+
+    result = router.execute_order("EURUSD", OrderType.BUY, 0.01)
+
+    assert result == {"ticket": 10}
+    primary.execute_order.assert_called_once()
