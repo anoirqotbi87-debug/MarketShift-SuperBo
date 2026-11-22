@@ -219,12 +219,16 @@ class Engine:
                 setattr(self.connector, "_has_indeterminate_primary_order", True)
             logging.critical(f"[Engine] {reason} -> Fail-Closed activé.")
         else:
-            SystemReadiness.set_storage_ready(True, "OK")
-            SystemReadiness.set_engine_ready(True, "OK")
+            SystemReadiness.set_storage_ready(True, "SQLite integrity_check OK")
+            SystemReadiness.set_engine_ready(False, "Stockage validé; démarrage Engine requis")
 
     def start(self):
-        if not getattr(self, "is_ready", True):
-            raise RuntimeError("Fail-Closed: Engine refuses to start because storage or engine is not ready")
+        if not getattr(self, "_storage_ready", False):
+            raise RuntimeError("Fail-Closed: Engine refuses to start because storage is not ready")
+
+        SystemReadiness.set_engine_ready(False, "Connexion et validation du compte broker en cours")
+        SystemReadiness.set_broker_ready(False, "Connexion broker en cours")
+        self.is_ready = False
 
         # Démarrage du service d'alertes Telegram
         if self.notifier and hasattr(self.notifier, "start"):
