@@ -930,6 +930,16 @@ class TestAtomicPauseDispatchGate:
         assert result is None
         assert connector.executed_orders == []
 
+    def test_pause_timeout_reports_unfinished_inflight_dispatch_but_keeps_pause_set(self):
+        engine, _connector = self._ready_engine()
+        assert engine._order_dispatch_lock.acquire(blocking=False)
+        try:
+            with pytest.raises(TimeoutError, match="Aucun nouveau dispatch"):
+                engine.pause_trading(wait_timeout=0.01)
+            assert engine.state_manager.is_paused is True
+        finally:
+            engine._order_dispatch_lock.release()
+
     def test_pause_waits_until_inflight_broker_dispatch_finishes(self):
         with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
             engine, connector = self._ready_engine()
