@@ -32,6 +32,15 @@ from api.server import (
 )
 
 
+@pytest.fixture(autouse=True)
+def readiness_prerequisites():
+    SystemReadiness.set_storage_ready(True, "Test prerequisite")
+    SystemReadiness.set_engine_ready(True, "Test prerequisite")
+    SystemReadiness.set_broker_ready(True, "Test prerequisite")
+    yield
+    SystemReadiness.reset()
+
+
 @pytest.fixture
 def client(tmp_path):
     from sqlalchemy import create_engine
