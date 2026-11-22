@@ -433,8 +433,11 @@ class Engine:
             start_time = time.time()
 
             # Mise à jour de l'état du compte et des positions (offload MT5 → timeout 4s anti-freeze)
+            state_updated = False
             try:
-                await asyncio.wait_for(asyncio.to_thread(self.state_manager.update_state), timeout=4.0)
+                state_updated = await asyncio.wait_for(
+                    asyncio.to_thread(self.state_manager.update_state), timeout=4.0
+                )
             except asyncio.TimeoutError:
                 logging.warning("[Engine] ⏱️ Timeout (4s) sur update_state — état du compte inchangé ce cycle.")
             except Exception as e:
