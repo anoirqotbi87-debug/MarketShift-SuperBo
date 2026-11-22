@@ -431,24 +431,41 @@ def test_switch_failure_restores_active(engine):
     assert len(active) == 1 and active[0]["login"] == 111
 
 
-def test_delete_active_auto_switches(engine):
+def test_delete_active_clears_selection_without_activating_another_account(engine):
     server._broker_test_connection = _sim_success
     r1 = _run(
         connect_broker_account(
             BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
         )
     )
-    r2 = _run(
+    _run(
         connect_broker_account(
             BrokerConnectRequest(server="S2", login=222, password="p2", broker_name="B", account_type="REAL")
         )
     )
-    # Supprime le compte actif (A, 111)
     res = _run(delete_broker_account(r1["account"]["id"]))
     assert res["success"] is True
+    assert res["active_account_cleared"] is True
+    assert engine.is_ready is False
+    assert engine.state_manager.invalidated is True
 
     active = [a for a in _run(list_broker_accounts()) if a["is_active"]]
-    assert len(active) == 1 and active[0]["login"] == 222
+    assert active == []
+
+
+def test_delete_active_rejected_while_engine_is_running(engine):
+    server._broker_test_connection = _sim_success
+    account = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
+        )
+    )
+    engine.running = True
+    with pytest.raises(Exception):
+        _run(delete_broker_account(account["account"]["id"]))
+    accounts = _run(list_broker_accounts())
+    assert len(accounts) == 1
+    assert accounts[0]["is_active"] is True
 
 
 def test_delete_missing_raises_404(engine):
