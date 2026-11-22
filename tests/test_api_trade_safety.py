@@ -4,7 +4,16 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from infrastructure.config import Config
 from api.server import app
-from core.interfaces import OrderType, AccountInfo
+from core.interfaces import OrderType, AccountInfo, SystemReadiness
+
+@pytest.fixture(autouse=True)
+def readiness_prerequisites():
+    # Ces tests couvrent les validations de risque; readiness est explicitement satisfaite.
+    SystemReadiness.set_storage_ready(True, "Test prerequisite")
+    SystemReadiness.set_engine_ready(True, "Test prerequisite")
+    SystemReadiness.set_broker_ready(True, "Test prerequisite")
+    yield
+    SystemReadiness.reset()
 
 @pytest.fixture
 def client():
