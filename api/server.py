@@ -1660,16 +1660,19 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
                 ),
             )
 
-    # 3. Exécution avec Stop Loss garanti côté broker
-    result = _engine.connector.execute_order(
-        req.symbol,
-        order_type,
-        req.volume,
-        sl=float(effective_sl),
-        tp=float(tp_to_send),
-        magic=order_magic or 0,
-        comment=order_comment,
-    )
+    # 3. Exécution avec Stop Loss garanti côté broker.
+    # Le dispatch manuel passe par le même verrou final que le worker Engine:
+    # aucun chemin API ne doit contourner la pause/Kill Switch/readiness atomiques.
+    manual_payload = {
+        "symbol": req.symbol,
+        "direction": order_type,
+        "volume": req.volume,
+        "sl_price": float(effective_sl),
+        "tp_price": float(tp_to_send),
+        "magic": order_magic or 0,
+        "order_comment": order_comment,
+    }
+    result = _engine._execute_order_with_pause_gate(manual_payload)
 
     if not result:
         # En cas d'échec explicite (retcode != DONE), un doute subsiste sur la présence
