@@ -211,3 +211,23 @@ def test_engine_start_rejects_uncertified_or_wrong_identity_account():
     assert engine.is_ready is False
     engine.connector.disconnect.assert_called_once()
     assert SystemReadiness.get_status_summary()["broker_ready"] is False
+
+def test_api_operational_gate_rejects_uncertified_account_even_when_readiness_is_true(client):
+    _mark_ready()
+    with patch.object(Config, "API_SECRET_KEY", "readiness-test-key"):
+        with patch.object(Config, "get_broker_credentials", return_value=(123456, "unused", "Broker-Demo")):
+            with patch("api.server._engine") as mock_engine:
+                mock_engine.is_ready = True
+                mock_engine.connector.connected = True
+                mock_engine.state_manager.account = type("Account", (), {
+                    "login": 123456,
+                    "server": "Broker-Demo",
+                    "is_certified_demo": False,
+                })()
+                response = client.post(
+                    "/trade",
+                    json={"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "sl_price": 1.05},
+                    headers={"X-API-Key": "readiness-test-key"},
+                )
+                assert response.status_code == 503
+                mock_engine.connector.execute_order.assert_not_called()
