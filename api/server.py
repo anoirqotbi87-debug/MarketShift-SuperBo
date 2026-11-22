@@ -2823,7 +2823,9 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
         return {"success": False, "error": "Numéro de compte (login) invalide"}
     if not req.password:
         return {"success": False, "error": "Mot de passe manquant"}
-    account_type = "REAL" if (req.account_type or "DEMO").upper() == "REAL" else "DEMO"
+    account_type = (req.account_type or "DEMO").strip().upper()
+    if account_type not in {"DEMO", "REAL"}:
+        return {"success": False, "error": "Type de compte invalide: utilisez explicitement DEMO ou REAL"}
 
     # 2. Persistance immédiate (chiffrée)
     encrypted = encrypt_secret(req.password)
