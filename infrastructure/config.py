@@ -14,6 +14,7 @@ class AppConfig(BaseSettings):
     )
     BROKER_STATE_MAX_AGE_SECONDS: float = Field(90.0, ge=1.0, description="Âge maximal admis pour le snapshot complet compte/positions")
     API_SECRET_KEY: str = Field("")
+    SQLITE_DB_PATH: str = Field("marketshift.db", description="Chemin unique de la base SQLite utilisée par toute l’application")
 
     # ── Multi-Symbole ─────────────────────────────────────────────────────────
     TRADING_SYMBOLS_RAW: str = Field(
