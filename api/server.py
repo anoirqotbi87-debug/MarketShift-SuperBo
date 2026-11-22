@@ -2902,6 +2902,11 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
     if getattr(_engine, "running", False) is True:
         raise HTTPException(status_code=409, detail="Arrêtez le moteur avant de changer de compte; la bascule à chaud est désactivée par sécurité")
 
+    # Conserver les références runtime précédentes pour un rollback cohérent.
+    previous_runtime_connector = _engine.connector
+    previous_state_connector = getattr(_engine.state_manager, "connector", None)
+    previous_kill_connector = getattr(_engine.kill_switch, "connector", None) if hasattr(_engine, "kill_switch") else None
+
     db = SessionLocal()
     try:
         from infrastructure.models import BrokerAccount
@@ -2956,14 +2961,44 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
             logging.error(f"[Broker] Erreur restauration état: {e}")
         return None
 
+    def _restore_runtime_state(candidate_router=None):
+        """Restaure les références runtime sans réautoriser le trading."""
+        if candidate_router is not None:
+            try:
+                candidate_router.disconnect()
+            except Exception as disconnect_error:
+                logging.error(f"[Broker] Erreur déconnexion routeur candidat: {disconnect_error}")
+        _engine.connector = previous_runtime_connector
+        if hasattr(_engine.state_manager, "connector"):
+            _engine.state_manager.connector = previous_state_connector
+        if hasattr(_engine, "kill_switch") and hasattr(_engine.kill_switch, "connector"):
+            _engine.kill_switch.connector = previous_kill_connector
+        _engine.is_ready = False
+        _engine._broker_transitioning = False
+        SystemReadiness.set_engine_ready(False, "Rollback runtime; revalidation explicite requise")
+        SystemReadiness.set_broker_ready(False, "Rollback runtime; revalidation explicite requise")
+        try:
+            _engine.state_manager.invalidate_snapshot()
+        except Exception as invalidate_error:
+            logging.error(f"[Broker] Erreur invalidation snapshot après rollback: {invalidate_error}")
+
+    # Invalider l'ancien état avant toute sonde, mutation persistée ou connexion candidate.
+    _engine._broker_transitioning = True
+    _engine.is_ready = False
+    SystemReadiness.set_engine_ready(False, "Changement de compte en préparation")
+    SystemReadiness.set_broker_ready(False, "Changement de compte en préparation")
+    _engine.state_manager.invalidate_snapshot()
+
     # 2. Test de connexion réel (timeout strict)
     test = await _broker_test_connection(acc_server, acc_login, password)
     if not test.get("success"):
+        _restore_runtime_state()
         await _restore_active_state()
         logging.warning(f"[Broker] Switch vers #{acc_login} échoué (test MT5 refusé). État restauré.")
         return {"success": False, "error": test.get("error", "Échec de connexion MT5")}
 
     # 3. Reconstruire le routeur avec le compte cible en Primary et le .env en Fallback
+    new_router = None
     try:
         from infrastructure.mt5_connector import MT5Connector
         from infrastructure.broker_router import BrokerRouter
@@ -2987,15 +3022,14 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
 
         # Connexion immédiate au primaire (pour appliquer le switch maintenant)
         if not new_router.connect():
-            _engine._broker_transitioning = False
+            _restore_runtime_state(new_router)
             await _restore_active_state()
             logging.warning(f"[Broker] Switch vers #{acc_login} échoué (Router.connect refusé). État restauré.")
             return {"success": False, "error": "Impossible de se connecter au compte cible (MT5 refusé)"}
 
         # Une sélection explicite ne doit jamais basculer silencieusement sur le fallback.
         if getattr(new_router, "_active_broker", None) is not target:
-            new_router.disconnect()
-            _engine._broker_transitioning = False
+            _restore_runtime_state(new_router)
             await _restore_active_state()
             return {"success": False, "error": "Compte cible indisponible; bascule automatique vers le fallback interdite"}
 
@@ -3017,10 +3051,8 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
         state_fresh = _engine.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
         account_valid = validate_demo_account_context(_engine.state_manager.account, acc_login, acc_server)
         if not state_updated or not state_fresh or not account_valid:
-            SystemReadiness.set_broker_ready(False, "Compte non vérifié après bascule broker")
-            SystemReadiness.set_engine_ready(False, "Readiness invalidée après bascule broker")
-            _engine.is_ready = False
-            _engine._broker_transitioning = False
+            _restore_runtime_state(new_router)
+            await _restore_active_state()
             return {"success": False, "error": "Compte cible refusé: snapshot absent/périmé, compte non démo ou identité divergente"}
 
         SystemReadiness.set_broker_ready(True, "Compte démo cible connecté et récupéré; redémarrage Engine requis")
@@ -3031,14 +3063,7 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
         logging.warning(f"[Broker] 🔄 Engine basculé sur compte #{acc_login} ({acc_server})")
         return {"success": True, "account": _broker_public_dict(acc)}
     except Exception as e:
-        if _engine and hasattr(_engine, "_broker_transitioning"):
-            _engine._broker_transitioning = False
-        if _engine:
-            _engine.is_ready = False
-            SystemReadiness.set_engine_ready(False, "Bascule broker interrompue")
-            SystemReadiness.set_broker_ready(False, "Bascule broker interrompue")
-            if hasattr(_engine.state_manager, "invalidate_snapshot"):
-                _engine.state_manager.invalidate_snapshot()
+        _restore_runtime_state(new_router)
         await _restore_active_state()
         logging.error(f"[Broker] Erreur switch-active: {e}", exc_info=True)
         return {"success": False, "error": str(e)}
