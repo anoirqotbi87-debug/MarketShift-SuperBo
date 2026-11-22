@@ -944,6 +944,38 @@ class TestAtomicPauseDispatchGate:
         assert result is None
         assert connector.executed_orders == []
 
+    def test_manual_kill_latches_before_waiting_for_dispatch_lock(self):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            assert engine._order_dispatch_lock.acquire(blocking=False)
+            kill_finished = threading.Event()
+            dispatch_result = []
+
+            kill_thread = threading.Thread(
+                target=lambda: (engine.activate_kill_switch("TEST_MANUAL_KILL"), kill_finished.set())
+            )
+            kill_thread.start()
+            deadline = time.monotonic() + 2.0
+            while engine._kill_switch_requested is not True and time.monotonic() < deadline:
+                time.sleep(0.005)
+            assert engine._kill_switch_requested is True
+
+            dispatch_thread = threading.Thread(
+                target=lambda: dispatch_result.append(engine._execute_order_with_pause_gate(self._payload()))
+            )
+            dispatch_thread.start()
+            time.sleep(0.02)
+            engine._order_dispatch_lock.release()
+
+            kill_thread.join(timeout=2.0)
+            dispatch_thread.join(timeout=2.0)
+            assert not kill_thread.is_alive()
+            assert not dispatch_thread.is_alive()
+            assert kill_finished.is_set()
+            assert engine.kill_switch.is_triggered is True
+            assert dispatch_result == [None]
+            assert connector.executed_orders == []
+
     def test_pause_timeout_reports_unfinished_inflight_dispatch_but_keeps_pause_set(self):
         engine, _connector = self._ready_engine()
         assert engine._order_dispatch_lock.acquire(blocking=False)
