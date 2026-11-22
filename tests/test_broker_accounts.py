@@ -391,10 +391,15 @@ def test_switch_persists_target_only_after_validated_demo_snapshot(engine, monke
     )
     from infrastructure.config import AppConfig
     monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (222, "target", "FakeDemoServer"))
+    previous_router = FakeRouter(FakeMT5Connector(111, "old", "OldServer"), FakeMT5Connector(0, "", ""))
+    engine.connector = previous_router
+    engine.state_manager.connector = previous_router
+    engine.kill_switch.connector = previous_router
 
     result = _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
 
     assert result["success"] is True
+    assert previous_router.disconnected is True
     assert result["account"]["login"] == 222
     assert engine.connector is FakeRouter.instances[-1]
     assert engine.state_manager.connector is engine.connector
