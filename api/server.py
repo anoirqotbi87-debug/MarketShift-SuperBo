@@ -64,9 +64,12 @@ def _engine_is_operational() -> bool:
         return False
     connector = getattr(_engine, "connector", None)
     state_manager = getattr(_engine, "state_manager", None)
+    account = getattr(state_manager, "account", None)
+    expected_login, _password, expected_server = Config.get_broker_credentials()
+    from application.engine import validate_demo_account_context
     return bool(
         getattr(connector, "connected", False)
-        and getattr(state_manager, "account", None) is not None
+        and validate_demo_account_context(account, expected_login, expected_server)
     )
 
 
