@@ -22,6 +22,13 @@ _TMP_DB = tempfile.mktemp(suffix=".db")
 os.environ["SQLALCHEMY_DATABASE_URL"] = f"sqlite:///{_TMP_DB}"
 
 import pytest
+from infrastructure.config import Config
+
+
+@pytest.fixture(autouse=True)
+def _set_test_vault_secret(monkeypatch):
+    """Fournit une clé maîtresse de test explicite pour le coffre-fort fail-closed."""
+    monkeypatch.setattr(Config, "API_SECRET_KEY", "test_broker_accounts_vault_key_32chars!")
 
 from core.interfaces import AccountInfo
 from infrastructure.database import Base, engine

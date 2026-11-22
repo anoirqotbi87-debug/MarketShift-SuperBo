@@ -1286,9 +1286,17 @@ class Engine:
 
             # Ne modifier que si la différence est significative (ex: > 0.5 pip) pour éviter l'erreur 10025 (No changes)
             if new_sl and abs(new_sl - p.sl) > (pip_size * 0.5):
-                logging.info(f"[Engine] 🛡️ Trailing Stop Elastique ({p.type.name}) ajusté pour {p.symbol} (Ticket {p.ticket}): {p.sl:.5f} -> {new_sl:.5f}")
-                self.connector.modify_position(p.ticket, p.symbol, new_sl)
-                p.sl = new_sl  # Maj de l'état local
+                with self._order_dispatch_lock:
+                    if (
+                        not getattr(self, "is_ready", False)
+                        or self.state_manager.is_paused
+                        or self.kill_switch.is_triggered
+                        or getattr(self, "_broker_transitioning", False)
+                    ):
+                        return
+                    logging.info(f"[Engine] 🛡️ Trailing Stop Elastique ({p.type.name}) ajusté pour {p.symbol} (Ticket {p.ticket}): {p.sl:.5f} -> {new_sl:.5f}")
+                    self.connector.modify_position(p.ticket, p.symbol, new_sl)
+                    p.sl = new_sl  # Maj de l'état local
 
     def _get_pip_value(self, symbol: str, info=None, pip_size: Optional[float] = None) -> float:
         """
@@ -1346,7 +1354,12 @@ class Engine:
         logging.info("[Engine] 🛡️ Trailing Stop Worker démarré (2s interval).")
         while self.running:
             try:
-                if not self.kill_switch.is_triggered:
+                if (
+                    not self.kill_switch.is_triggered
+                    and getattr(self, "is_ready", False)
+                    and not self.state_manager.is_paused
+                    and not getattr(self, "_broker_transitioning", False)
+                ):
                     # Offload au thread pour ne pas bloquer l'event loop avec les appels réseau MT5 — timeout 4s strict
                     try:
                         await asyncio.wait_for(

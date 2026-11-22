@@ -2,18 +2,35 @@
 utils/env_writer.py — Écriture atomique et thread-safe du fichier .env
 """
 import os
+import re
 import tempfile
 import threading
 import logging
 from typing import Dict
 
 _env_lock = threading.Lock()
+_ENV_KEY_RE = re.compile(r"^[A-Z0-9_]+$")
+
+
+def _validate_env_entries(updates: Dict[str, str]) -> Dict[str, str]:
+    """Rejette strictement toute injection de clé ou de saut de ligne (CWE-93) dans .env."""
+    sanitized: Dict[str, str] = {}
+    for raw_key, raw_val in updates.items():
+        if not isinstance(raw_key, str) or not _ENV_KEY_RE.fullmatch(raw_key):
+            raise ValueError(f"Clé .env invalide ou non autorisée: {raw_key!r}")
+        val_str = str(raw_val)
+        if any(ch in val_str for ch in ("\r", "\n", "\x00")):
+            raise ValueError(f"Valeur .env rejetée pour {raw_key}: caractères de contrôle CR/LF/NUL interdits.")
+        sanitized[raw_key] = val_str
+    return sanitized
+
 
 def atomic_update_env(updates: Dict[str, str], env_path: str = ".env") -> bool:
     """
     Met à jour de façon atomique et thread-safe les variables dans le fichier .env.
     Préserve l'intégrité du fichier contre les écrasements concurrents et les crashs d'écriture.
     """
+    updates = _validate_env_entries(updates)
     with _env_lock:
         temp_path = None
         try:

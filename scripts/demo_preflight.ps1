@@ -54,7 +54,7 @@ $apiSecret = $settings["API_SECRET_KEY"]
 if ([string]::IsNullOrWhiteSpace($apiSecret) -or $apiSecret.Length -lt 32) {
     Stop-Check "API_SECRET_KEY absente ou trop courte (minimum 32 caractères). Sa valeur n'est jamais affichée."
 }
-if ($apiSecret -match '(?i)(placeholder|changeme|your_api|password|secret$)') {
+if ($apiSecret -match '(?i)(placeholder|changeme|change_me|replace_with|your_api|password|secret$|marketshift_dev_secret_key_2026)') {
     Stop-Check "API_SECRET_KEY semble être une valeur placeholder."
 }
 
@@ -74,6 +74,11 @@ $loginKey = if ($activeBroker -eq "xm") { "XM_LOGIN" } else { "EXNESS_LOGIN" }
 $parsedLogin = 0L
 if (-not [long]::TryParse($settings[$loginKey], [ref]$parsedLogin) -or $parsedLogin -le 0) {
     Stop-Check "$loginKey doit être un identifiant numérique strictement positif."
+}
+$serverKey = if ($activeBroker -eq "xm") { "XM_SERVER" } else { "EXNESS_SERVER" }
+$serverName = $settings[$serverKey]
+if ($serverName -notmatch '(?i)demo' -or $serverName -match '(?i)(real|live)') {
+    Stop-Check "$serverKey ('$serverName') doit désigner explicitement un serveur DEMO (jamais Real/Live)."
 }
 Write-Ok "Configuration DEMO de préparation valide pour $activeBroker (aucun secret affiché)."
 
