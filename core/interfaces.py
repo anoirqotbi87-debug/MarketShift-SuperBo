@@ -38,12 +38,13 @@ class SystemReadiness:
     """
     Superviseur d'état et d'éligibilité opérationnelle globale (Palier A - Réserve 2).
     """
-    _storage_ready: bool = True
-    _storage_reason: str = "Initial"
-    _engine_ready: bool = True
-    _engine_reason: str = "Initial"
-    _broker_ready: bool = True
-    _broker_reason: str = "Initial"
+    # Fail-closed: aucun composant n'est réputé prêt avant validation explicite.
+    _storage_ready: bool = False
+    _storage_reason: str = "Non vérifié"
+    _engine_ready: bool = False
+    _engine_reason: str = "Non démarré"
+    _broker_ready: bool = False
+    _broker_reason: str = "Non connecté"
 
     @classmethod
     def set_storage_ready(cls, ready: bool, reason: str = "") -> None:
