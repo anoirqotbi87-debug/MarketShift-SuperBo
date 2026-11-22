@@ -81,7 +81,7 @@ def test_kill_command_remains_available_when_not_ready(client):
                 headers={"X-API-Key": "readiness-test-key"},
             )
             assert response.status_code == 200
-            mock_engine.kill_switch.activate.assert_called_once_with("MANUAL_TRIGGER_API")
+            mock_engine.activate_kill_switch.assert_called_once_with("MANUAL_TRIGGER_API")
 
 def test_engine_start_fails_closed_when_initial_broker_connect_fails():
     from application.engine import Engine
