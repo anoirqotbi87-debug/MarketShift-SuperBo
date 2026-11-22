@@ -287,7 +287,7 @@ class TestEngineTradeOpenHook:
 
     @pytest.fixture(autouse=True)
     def configured_demo_identity(self):
-        with patch.object(Config, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
             yield
 
     @pytest.mark.asyncio
