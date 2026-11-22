@@ -523,6 +523,7 @@ def _make_router():
     fallback.connected = True
     router = BrokerRouter(primary=primary, fallback=fallback)
     router._active_broker = primary
+    router._active_account_is_authorized = lambda: True
     return router, primary, fallback
 
 
