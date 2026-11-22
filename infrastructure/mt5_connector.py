@@ -220,7 +220,8 @@ class MT5Connector(IBrokerConnector):
             if not mt5.initialize():
                 raise RuntimeError(f"Réinitialisation MT5 impossible: {mt5.last_error()}")
             if symbol:
-                positions = mt5.positions_get(symbol=symbol)
+                resolved_symbol = self._resolve_symbol(symbol) or symbol
+                positions = mt5.positions_get(symbol=resolved_symbol)
             else:
                 positions = mt5.positions_get()
             
