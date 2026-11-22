@@ -3032,6 +3032,17 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
             _restore_runtime_state(new_router)
             return {"success": False, "error": "Compte cible refusé: snapshot absent/périmé, compte non démo ou identité divergente"}
 
+        # L'ancien routeur ne doit pas rester connecté après validation du nouveau.
+        if previous_runtime_connector is not None and previous_runtime_connector is not new_router:
+            try:
+                previous_runtime_connector.disconnect()
+            except Exception as disconnect_error:
+                logging.warning(f"[Broker] Ancien routeur non déconnecté après switch validé: {disconnect_error}")
+
+        SystemReadiness.set_broker_ready(True, "Compte démo cible connecté et récupéré; redémarrage Engine requis")
+        SystemReadiness.set_engine_ready(False, "Moteur arrêté après changement de compte; redémarrage explicite requis")
+        _engine.is_ready = False
+
         # Persist only after runtime connection and the demo snapshot have passed validation.
         db_commit = SessionLocal()
         try:
@@ -3048,16 +3059,6 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
         finally:
             db_commit.close()
 
-        # L'ancien routeur ne doit pas rester connecté après validation du nouveau.
-        if previous_runtime_connector is not None and previous_runtime_connector is not new_router:
-            try:
-                previous_runtime_connector.disconnect()
-            except Exception as disconnect_error:
-                logging.warning(f"[Broker] Ancien routeur non déconnecté après switch validé: {disconnect_error}")
-
-        SystemReadiness.set_broker_ready(True, "Compte démo cible connecté et récupéré; redémarrage Engine requis")
-        SystemReadiness.set_engine_ready(False, "Moteur arrêté après changement de compte; redémarrage explicite requis")
-        _engine.is_ready = False
         _engine._broker_transitioning = False
 
         logging.warning(f"[Broker] 🔄 Engine basculé sur compte #{acc_login} ({acc_server})")
