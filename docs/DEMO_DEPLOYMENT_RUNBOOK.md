@@ -45,9 +45,9 @@ Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `do
    - `DEMO_TRADING_ENABLED=false` au stade de préparation
    - login, mot de passe et serveur du compte démo attendus
    - une `API_SECRET_KEY` robuste d'au moins 32 caractères, générée localement
-4. Ne jamais ajouter le fichier `.env` aux commits, tickets, captures d'écran ou prompts externes.
-5. Garder le terminal et le compte broker hors de portée d'autres processus et utilisateurs.
-6. Depuis la racine du dépôt, lancer le preflight sans connexion broker :
+5. Ne jamais ajouter le fichier `.env` aux commits, tickets, captures d'écran ou prompts externes.
+6. Garder le terminal et le compte broker hors de portée d'autres processus et utilisateurs.
+7. Depuis la racine du dépôt, lancer le preflight sans connexion broker :
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\\scripts\\demo_preflight.ps1
    ```
@@ -67,13 +67,10 @@ Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `do
 
 ## Limites et blocages connus
 
-0. **Déploiement** : le dépôt a un démarrage Uvicorn mono-worker par défaut dans `main.py`, mais plusieurs processus/instances restent possibles si l'opérateur démarre plusieurs copies. Le verrou de transition broker étant process-local, une seule instance est une condition obligatoire pour le pilote initial.
-
-1. Le verrou de gestion des comptes est process-local : il ne protège pas plusieurs processus/instances. Le premier pilote doit donc rester strictement mono-instance jusqu'à mise en place d'une coordination interprocessus.
-2. La configuration SQLite présente une divergence historique entre le chemin contrôlé par la readiness et le chemin réellement utilisé par SQLAlchemy. La correction de persistance relève du chantier BRC-02 et ne doit pas être faite sans extension de périmètre.
-3. MetaApi ne fournit pas actuellement de preuve démo exploitable par le contrôle fail-closed; ne pas l'utiliser pour le pilote.
-4. **Persistance SQLite** : `infrastructure/database.py` lie SQLAlchemy à `marketshift.db`, tandis que la readiness/idempotence utilise historiquement `Config.SQLITE_DB_PATH` et un chemin par défaut distinct. Cette divergence doit être résolue dans le chantier BRC-02 avant toute qualification de persistance. Aucun changement DB n'est inclus dans ce runbook.
-4. Les délais réels MT5, les retcodes, les stops_level, les volumes minimums et la réconciliation après timeout ne sont pas certifiés par CI.
+1. **Déploiement multi-processus** : le dépôt démarre Uvicorn avec un worker par défaut dans `main.py`, mais plusieurs processus/instances restent possibles si plusieurs copies du backend sont lancées. Le verrou de transition broker est process-local; le premier pilote doit donc rester strictement mono-instance.
+2. **Persistance SQLite** : `infrastructure/database.py` lie SQLAlchemy à `marketshift.db`, tandis que la readiness/idempotence utilise historiquement `Config.SQLITE_DB_PATH` et un chemin par défaut distinct. Cette divergence doit être résolue dans le chantier BRC-02 avant toute qualification de persistance. Aucun changement DB n'est inclus dans ce runbook.
+3. **MetaApi** : aucune preuve démo exploitable n'est actuellement fournie par `AccountInfo`; ne pas utiliser MetaApi pour le premier pilote.
+4. **Certification broker** : les délais réels MT5, les retcodes, les `stops_level`, les volumes minimums et la réconciliation après timeout ne sont pas certifiés par CI.
 5. Le champ historique `SIMULATION_MODE` n'est pas un mécanisme de simulation d'ordres broker. Le verrou effectif d'autorisation d'envoi démo est `DEMO_TRADING_ENABLED`.
 
 ## Séquence de mise en service — à autoriser séparément
