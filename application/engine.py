@@ -1377,6 +1377,10 @@ class Engine:
     def _execute_order_with_pause_gate(self, payload: Dict[str, Any]):
         """Dernier contrôle fail-closed, atomique avec pause/Kill Switch, juste avant le broker."""
         with self._order_dispatch_lock:
+            if getattr(Config, "DEMO_TRADING_ENABLED", False) is not True:
+                logging.warning("[Engine] Dispatch broker refusé: DEMO_TRADING_ENABLED n'est pas explicitement activé.")
+                execution_metrics.record_pretrade_rejection("DEMO_TRADING_DISABLED")
+                return None
             if (
                 getattr(self.state_manager, "is_paused", False) is True
                 or self.is_ready is not True
