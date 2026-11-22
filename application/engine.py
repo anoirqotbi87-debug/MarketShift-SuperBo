@@ -1359,10 +1359,15 @@ class Engine:
                 logging.error(f"[Engine] Erreur Trailing Stop Worker: {e}")
             await asyncio.sleep(2.0)
 
-    def pause_trading(self) -> None:
-        """Attend la fin de tout dispatch déjà engagé avant de confirmer la pause."""
-        with self._order_dispatch_lock:
-            self.state_manager.pause()
+    def pause_trading(self, wait_timeout: float = 5.0) -> None:
+        """Bloque immédiatement les nouveaux dispatchs puis attend l'éventuel appel broker déjà engagé."""
+        self.state_manager.pause()
+        if not self._order_dispatch_lock.acquire(timeout=wait_timeout):
+            raise TimeoutError(
+                "Pause demandée et appliquée; un appel broker déjà engagé n'est pas encore terminé. "
+                "Aucun nouveau dispatch ne sera autorisé."
+            )
+        self._order_dispatch_lock.release()
 
     def activate_kill_switch(self, reason: str = "MANUAL_TRIGGER_API") -> None:
         """Sérialise le Kill Switch manuel avec le dispatch broker en cours."""
