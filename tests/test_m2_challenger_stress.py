@@ -311,9 +311,13 @@ class TestChallenge3EngineDisconnectLatching:
     Simulate reconnect on loop 11 and confirm latch resets.
     """
 
-    def test_engine_disconnect_latching_10_loops_and_reconnect(self):
+    def test_engine_disconnect_latching_10_loops_and_reconnect(self, tmp_path, monkeypatch):
         connector = StressMockBrokerConnector(connected=False)
         mock_notifier = StressMockNotifier(enabled=True)
+        test_db = tmp_path / "engine_disconnect.db"
+        with sqlite3.connect(test_db):
+            pass
+        monkeypatch.setattr(Config, "SQLITE_DB_PATH", str(test_db), raising=False)
 
         engine = Engine(connector=connector, notifier=mock_notifier)
         assert engine._broker_disconnected_latched is False
