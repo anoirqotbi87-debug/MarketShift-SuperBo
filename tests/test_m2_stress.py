@@ -38,7 +38,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from core.interfaces import IBrokerConnector, AccountInfo, PositionInfo, OrderType, Signal
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -398,7 +398,7 @@ class TestRapidConcurrentOrdersStress:
         engine.running = True
         engine.order_queue = asyncio.Queue()
         engine.is_ready = True
-        monkeypatch.setattr(Config, "get_broker_credentials", lambda: (999999, "unused", "StressServer"))
+        monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (999999, "unused", "StressServer"))
         assert engine.state_manager.update_state() is True
 
         # Démarrage du worker asynchrone
