@@ -2895,14 +2895,7 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
 
 @app.post("/brokers/switch-active")
 async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(verify_api_key)):
-    """
-    Bascule à chaud l'Engine sur le compte sélectionné.
-    Reconstruit un BrokerRouter(Primary=compte cible, Fallback=compte .env) et rebranche
-    les références partagées de l'Engine SANS casser la boucle d'exécution principale.
-
-    En cas d'échec de la tentative de connexion, l'état actif précédent est restauré
-    (le compte qui était actif redevient actif).
-    """
+    """Prépare un compte démo configuré lorsque le moteur est arrêté; aucune bascule à chaud."""
     global _engine
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
