@@ -204,6 +204,7 @@ async def add_private_network_access_header(request: Request, call_next):
     return response
 
 _engine: Optional[Engine] = None
+_broker_account_transition_lock = threading.Lock()
 
 
 def init_api(engine: Engine):
@@ -2807,6 +2808,14 @@ async def test_broker_connection(req: BrokerTestRequest, api_key: str = Depends(
 
 @app.post("/brokers/connect")
 async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depends(verify_api_key)):
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération de gestion des comptes broker est déjà en cours")
+    try:
+        return await _connect_broker_account_locked(req, api_key)
+    finally:
+        _broker_account_transition_lock.release()
+
+async def _connect_broker_account_locked(req: BrokerConnectRequest, api_key: str):
     """
     Mode 100% WebTrader : N'OUVRE JAMAIS le terminal desktop (pas de mt5.initialize()).
 
@@ -2899,6 +2908,14 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
 
 @app.post("/brokers/switch-active")
 async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(verify_api_key)):
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération de gestion des comptes broker est déjà en cours")
+    try:
+        return await _switch_active_broker_locked(req, api_key)
+    finally:
+        _broker_account_transition_lock.release()
+
+async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
     """Prépare un compte démo configuré lorsque le moteur est arrêté; aucune bascule à chaud."""
     global _engine
     if not _engine:
@@ -3071,6 +3088,14 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
 
 @app.delete("/brokers/accounts/{account_id}")
 async def delete_broker_account(account_id: int, api_key: str = Depends(verify_api_key)):
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération de gestion des comptes broker est déjà en cours")
+    try:
+        return await _delete_broker_account_locked(account_id, api_key)
+    finally:
+        _broker_account_transition_lock.release()
+
+async def _delete_broker_account_locked(account_id: int, api_key: str):
     """Supprime un compte; la suppression de l'actif invalide le runtime sans auto-failover."""
     global _engine
     db = SessionLocal()
