@@ -151,6 +151,80 @@ def test_trade_with_sl_price_executes_with_stop_loss(client):
                 "order_comment": "",
             })
 
+def test_trade_fails_closed_when_pretrade_validator_raises(client):
+    with patch.object(Config, "API_SECRET_KEY", "test_key_m01"):
+        with patch("api.server._engine") as mock_engine:
+            mock_engine.is_ready = True
+            mock_engine._storage_ready = True
+            mock_engine._broker_transitioning = False
+            mock_engine.kill_switch.is_triggered = False
+            mock_engine.connector.connected = True
+            mock_engine.state_manager.is_paused = False
+            mock_engine.state_manager.is_fresh.return_value = True
+            mock_engine.state_manager.account = AccountInfo(
+                login=123, balance=10000.0, equity=10000.0, free_margin=9000.0,
+                margin_level=500.0, currency="USD", server="DemoServer", trade_mode=0
+            )
+            mock_engine.state_manager.positions = []
+            mock_engine.connector.get_symbol_info.return_value = make_symbol_info()
+            mock_engine._get_pip_size.return_value = 0.0001
+            mock_engine.pretrade_validator.validate_signal.side_effect = RuntimeError("validator unavailable")
+
+            response = client.post(
+                "/trade",
+                json={
+                    "symbol": "EURUSD",
+                    "direction": "BUY",
+                    "volume": 0.05,
+                    "sl_price": 1.0810,
+                    "tp_price": 1.0920,
+                },
+                headers={"X-API-Key": "test_key_m01"},
+            )
+
+            assert response.status_code == 503
+            assert "validation pré-trade indisponible" in response.json()["detail"]
+            mock_engine._execute_order_with_pause_gate.assert_not_called()
+
+
+def test_trade_passes_spread_to_pretrade_validator_in_pips(client):
+    with patch.object(Config, "API_SECRET_KEY", "test_key_m01"):
+        with patch("api.server._engine") as mock_engine:
+            mock_engine.is_ready = True
+            mock_engine._storage_ready = True
+            mock_engine._broker_transitioning = False
+            mock_engine.kill_switch.is_triggered = False
+            mock_engine.connector.connected = True
+            mock_engine.state_manager.is_paused = False
+            mock_engine.state_manager.is_fresh.return_value = True
+            mock_engine.state_manager.account = AccountInfo(
+                login=123, balance=10000.0, equity=10000.0, free_margin=9000.0,
+                margin_level=500.0, currency="USD", server="DemoServer", trade_mode=0
+            )
+            mock_engine.state_manager.positions = []
+            mock_engine.connector.get_symbol_info.return_value = make_symbol_info(spread=10, point=0.00001)
+            mock_engine._get_pip_size.return_value = 0.0001
+            mock_engine._get_pip_value.return_value = 10.0
+            mock_engine.pretrade_validator.validate_signal.return_value = True
+            mock_engine._execute_order_with_pause_gate.return_value = {"ticket": 999124, "price": 1.0850}
+
+            response = client.post(
+                "/trade",
+                json={
+                    "symbol": "EURUSD",
+                    "direction": "BUY",
+                    "volume": 0.05,
+                    "sl_price": 1.0810,
+                    "tp_price": 1.0920,
+                },
+                headers={"X-API-Key": "test_key_m01"},
+            )
+
+            assert response.status_code == 200
+            kwargs = mock_engine.pretrade_validator.validate_signal.call_args.kwargs
+            assert kwargs["current_spread_pips"] == pytest.approx(1.0)
+
+
 def test_trade_with_sl_pips_computes_prices_and_logs_audit(client):
     with patch.object(Config, "API_SECRET_KEY", "test_key_m01"):
         headers = {"X-API-Key": "test_key_m01"}
