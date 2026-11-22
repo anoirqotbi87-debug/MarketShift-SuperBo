@@ -34,7 +34,7 @@ def test_kill_switch_reset_without_token_rejected_403(client):
         with patch('api.server._engine') as mock_engine:
             _make_operational(mock_engine)
             mock_engine.kill_switch.is_triggered = True
-            mock_engine.kill_switch.reset.side_effect = PermissionError('Confirmation invalide : le token RESET_KILL_SWITCH est requis.')
+            mock_engine.reset_kill_switch.side_effect = PermissionError('Confirmation invalide : le token RESET_KILL_SWITCH est requis.')
 
             res = client.post(
                 '/control',
@@ -51,7 +51,7 @@ def test_kill_switch_reset_during_cooldown_rejected_403(client):
         with patch('api.server._engine') as mock_engine:
             _make_operational(mock_engine)
             mock_engine.kill_switch.is_triggered = True
-            mock_engine.kill_switch.reset.side_effect = PermissionError('Delai de securite actif : rearmement impossible avant 45s.')
+            mock_engine.reset_kill_switch.side_effect = PermissionError('Delai de securite actif : rearmement impossible avant 45s.')
 
             res = client.post(
                 '/control',
@@ -68,7 +68,7 @@ def test_kill_switch_reset_success_with_token_and_cooldown_elapsed(client):
         with patch('api.server._engine') as mock_engine:
             _make_operational(mock_engine)
             mock_engine.kill_switch.is_triggered = True
-            mock_engine.kill_switch.reset.return_value = True
+            mock_engine.reset_kill_switch.return_value = True
 
             res = client.post(
                 '/control',
@@ -77,7 +77,7 @@ def test_kill_switch_reset_success_with_token_and_cooldown_elapsed(client):
             )
             assert res.status_code == 200
             assert "Kill Switch" in res.json().get("message", "")
-            mock_engine.kill_switch.reset.assert_called_once_with(confirm_token="RESET_KILL_SWITCH")
+            mock_engine.reset_kill_switch.assert_called_once_with(confirm_token="RESET_KILL_SWITCH")
 
 
 def test_kill_switch_class_direct_reset_logic():
