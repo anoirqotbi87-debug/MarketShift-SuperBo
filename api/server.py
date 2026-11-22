@@ -2650,7 +2650,7 @@ class BrokerConnectRequest(BaseModel):
     login: int
     password: str
     broker_name: str = "Custom"
-    account_type: str = "DEMO"
+    account_type: str
 
 
 class BrokerTestRequest(BaseModel):
@@ -2841,7 +2841,7 @@ async def _connect_broker_account_locked(req: BrokerConnectRequest, api_key: str
         return {"success": False, "error": "Numéro de compte (login) invalide"}
     if not req.password:
         return {"success": False, "error": "Mot de passe manquant"}
-    account_type = (req.account_type or "DEMO").strip().upper()
+    account_type = (req.account_type or "").strip().upper()
     if account_type not in {"DEMO", "REAL"}:
         return {"success": False, "error": "Type de compte invalide: utilisez explicitement DEMO ou REAL"}
 
