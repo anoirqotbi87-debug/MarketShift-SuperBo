@@ -67,8 +67,14 @@ def _engine_is_operational() -> bool:
     account = getattr(state_manager, "account", None)
     expected_login, _password, expected_server = Config.get_broker_credentials()
     from application.engine import validate_demo_account_context
+    freshness_check = getattr(state_manager, "is_fresh", None)
+    try:
+        state_fresh = bool(freshness_check(Config.BROKER_STATE_MAX_AGE_SECONDS)) if callable(freshness_check) else False
+    except Exception:
+        state_fresh = False
     return bool(
         getattr(connector, "connected", False)
+        and state_fresh
         and validate_demo_account_context(account, expected_login, expected_server)
     )
 
