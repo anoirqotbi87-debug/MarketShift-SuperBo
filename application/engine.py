@@ -236,6 +236,8 @@ class Engine:
 
         # 1. Initialize MT5 in the MAIN thread (prevents deadlock)
         if not self.connector.connect():
+            SystemReadiness.set_broker_ready(False, "Échec de connexion initiale")
+            SystemReadiness.set_engine_ready(False, "Démarrage refusé: broker indisponible")
             logging.error("[Engine] Échec de connexion au broker (Main Thread).")
             if self.notifier:
                 try:
@@ -246,8 +248,29 @@ class Engine:
                     )
                 except Exception as notif_err:
                     logging.error(f"[Engine] Erreur notification MT5_DISCONNECT: {notif_err}")
-            return
-            
+            return False
+
+        # Une connexion transport seule ne suffit pas : l'identité/état du compte
+        # doit être récupéré avant de déclarer le broker opérationnel.
+        try:
+            state_updated = self.state_manager.update_state()
+        except Exception as exc:
+            state_updated = False
+            logging.error(f"[Engine] Échec de lecture initiale du compte broker: {exc}")
+
+        if not state_updated or self.state_manager.account is None:
+            self.is_ready = False
+            SystemReadiness.set_broker_ready(False, "Compte broker non vérifié après connexion")
+            SystemReadiness.set_engine_ready(False, "Démarrage refusé: état du compte indisponible")
+            try:
+                self.connector.disconnect()
+            except Exception as disconnect_error:
+                logging.error(f"[Engine] Erreur déconnexion après échec readiness: {disconnect_error}")
+            return False
+
+        self.is_ready = True
+        SystemReadiness.set_broker_ready(True, "Connecteur connecté et compte récupéré")
+        SystemReadiness.set_engine_ready(True, "Engine démarré; stockage validé")
         self.running = True
         self._thread = threading.Thread(target=self._run_async_loop_thread, daemon=True)
         self._thread.start()
