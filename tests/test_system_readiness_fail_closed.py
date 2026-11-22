@@ -82,3 +82,46 @@ def test_kill_command_remains_available_when_not_ready(client):
             )
             assert response.status_code == 200
             mock_engine.kill_switch.activate.assert_called_once_with("MANUAL_TRIGGER_API")
+
+def test_engine_start_fails_closed_when_initial_broker_connect_fails():
+    from application.engine import Engine
+
+    SystemReadiness.reset()
+    SystemReadiness.set_storage_ready(True, "test")
+    engine = Engine.__new__(Engine)
+    engine._storage_ready = True
+    engine.is_ready = False
+    engine.connector = MagicMock()
+    engine.connector.connect.return_value = False
+    engine.notifier = None
+
+    result = Engine.start(engine)
+
+    assert result is False
+    assert engine.is_ready is False
+    assert SystemReadiness.is_ready() is False
+    assert SystemReadiness.get_status_summary()["broker_ready"] is False
+
+
+def test_engine_start_fails_closed_when_account_state_is_unavailable():
+    from application.engine import Engine
+
+    SystemReadiness.reset()
+    SystemReadiness.set_storage_ready(True, "test")
+    engine = Engine.__new__(Engine)
+    engine._storage_ready = True
+    engine.is_ready = False
+    engine.connector = MagicMock()
+    engine.connector.connect.return_value = True
+    engine.connector.disconnect.return_value = None
+    engine.state_manager = MagicMock()
+    engine.state_manager.update_state.return_value = True
+    engine.state_manager.account = None
+    engine.notifier = None
+
+    result = Engine.start(engine)
+
+    assert result is False
+    assert engine.is_ready is False
+    engine.connector.disconnect.assert_called_once()
+    assert SystemReadiness.is_ready() is False
