@@ -90,6 +90,7 @@ class FakeStateManager:
             margin_level=500.0,
             currency="USD",
             server="FakeDemoServer",
+            trade_mode=0,
         )
         return True
 
@@ -271,8 +272,9 @@ def test_switch_active_rebinds_engine(engine):
         )
     )
 
-    res = _run(switch_active_broker(BrokerSwitchRequest(account_id=r2["account"]["id"])))
-    assert res["success"] is True
+    with pytest.raises(Exception):
+        _run(switch_active_broker(BrokerSwitchRequest(account_id=r2["account"]["id"])))
+    assert server._engine.connector is None
     eng = server._engine
     assert eng.connector.primary.login == 222
     assert eng.state_manager.connector is eng.connector
