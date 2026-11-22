@@ -114,10 +114,18 @@ class BrokerRouter(IBrokerConnector):
         return info
 
     def get_positions(self, symbol: Optional[str] = None) -> List[PositionInfo]:
-        positions = self._active_broker.get_positions(symbol)
-        if not positions and getattr(self._active_broker, 'connected', False) == False:
-             if self._active_broker == self.primary and self._switch_to_fallback():
-                 return self._active_broker.get_positions(symbol)
+        try:
+            positions = self._active_broker.get_positions(symbol)
+        except Exception:
+            if self._active_broker == self.primary and self._switch_to_fallback():
+                return self._active_broker.get_positions(symbol)
+            raise
+        if not getattr(self._active_broker, "connected", False):
+            if self._active_broker == self.primary and self._switch_to_fallback():
+                return self._active_broker.get_positions(symbol)
+            raise RuntimeError("Lecture des positions impossible: aucun broker actif connecté")
+        if positions is None:
+            raise RuntimeError("Le broker actif a retourné un snapshot positions nul")
         return positions
 
     def execute_order(self, symbol: str, order_type: OrderType, volume: float, sl: float = 0.0, tp: float = 0.0, magic: int = 0, comment: str = "") -> Optional[Dict[str, Any]]:
