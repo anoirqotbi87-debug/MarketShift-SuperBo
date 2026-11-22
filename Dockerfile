@@ -1,32 +1,33 @@
-# Image de base légère et sécurisée pour Python 3.11
+# Image de base légère et sécurisée pour Python 3.11 (Linux)
 FROM python:3.11-slim
 
-# Empêche Python d'écrire des fichiers .pyc sur le disque
 ENV PYTHONDONTWRITEBYTECODE=1
-# Force Python à ne pas bufferiser stdout/stderr
 ENV PYTHONUNBUFFERED=1
+ENV API_HOST=0.0.0.0
+ENV API_PORT=8000
 
-# Définir le répertoire de travail dans le conteneur
 WORKDIR /app
 
-# Installation des dépendances système requises pour compiler certains paquets (ex: pandas, numpy)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copier le fichier des dépendances
-COPY requirements.txt .
+# Utilisateur applicatif non-root
+RUN groupadd --system appuser && useradd --system --gid appuser --create-home appuser
 
-# Mettre à jour pip et installer les dépendances
-RUN pip install --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+COPY requirements-linux.txt .
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements-linux.txt
 
-# Copier le reste du code source du projet
-COPY . .
+COPY --chown=appuser:appuser . .
+RUN mkdir -p /app/logs /app/data /app/models && chown -R appuser:appuser /app/logs /app/data /app/models
 
-# Exposer le port de l'API (FastAPI)
+USER appuser
+
 EXPOSE 8000
 
-# Commande par défaut pour démarrer le bot et l'API
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8000/status || exit 1
+
 CMD ["python", "main.py"]
