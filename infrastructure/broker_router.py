@@ -291,12 +291,12 @@ def create_connector_from_config(config: "AppConfig") -> IBrokerConnector:
             region=config.METAAPI_REGION,
         )
         login, password, server = config.get_broker_credentials()
-        fallback = MT5Connector(login=login, password=password, server=server)
+        fallback = MT5Connector(login=login, password=password, server=server, enforce_demo_only=True)
         logging.info("[BrokerRouter] Mode Hybrid (MetaApi → MT5 fallback) sélectionné.")
         return BrokerRouter(primary=primary, fallback=fallback)
 
     else:  # "local_mt5" (par défaut)
         login, password, server = config.get_broker_credentials()
-        connector = MT5Connector(login=login, password=password, server=server)
+        connector = MT5Connector(login=login, password=password, server=server, enforce_demo_only=True)
         logging.info("[BrokerRouter] Mode local MT5 sélectionné.")
         return connector
