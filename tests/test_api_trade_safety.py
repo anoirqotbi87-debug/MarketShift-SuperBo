@@ -485,3 +485,21 @@ def test_broker_router_allows_only_configured_demo_identity():
 
     assert result == {"ticket": 10}
     primary.execute_order.assert_called_once()
+
+
+def test_broker_router_revalidates_fallback_account_before_order():
+    from infrastructure.broker_router import BrokerRouter
+
+    primary = MagicMock()
+    fallback = MagicMock()
+    primary.connected = False
+    fallback.connected = True
+    fallback.get_account_info.return_value = AccountInfo(
+        login=456, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="RealServer", trade_mode=1
+    )
+    router = BrokerRouter(primary, fallback)
+
+    assert router.execute_order("EURUSD", OrderType.BUY, 0.01) is None
+    assert router._active_broker is fallback
+    fallback.execute_order.assert_not_called()
