@@ -48,8 +48,9 @@ from api.server import (
 
 
 class FakeMT5Connector:
-    def __init__(self, login: int, password: str, server_name: str):
+    def __init__(self, login: int, password: str, server_name: str, enforce_demo_only: bool = False):
         self.login = login
+        self.enforce_demo_only = enforce_demo_only
         self.password = password
         self.server = server_name
 
