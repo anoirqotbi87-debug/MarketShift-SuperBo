@@ -271,6 +271,7 @@ def test_trade_blocks_reuse_of_confirmed_idem_key_without_resending(client):
 def test_trade_blocks_reuse_of_persisted_key_after_restart(client):
     """Simule un redémarrage : mémoire vidée, mais ligne persistée → 409 (jamais ré-exécuté)."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.connector.execute_order.return_value = None  # timeout : résultat incertain
         mock_engine.pretrade_validator.validate_signal.return_value = True
@@ -300,6 +301,7 @@ def test_trade_blocks_reuse_of_persisted_key_after_restart(client):
 def test_trade_fails_closed_when_persistence_unavailable(client):
     """Si la persistance (SQLite) échoue, l'ordre est REFUSÉ (503) — jamais envoyé."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.pretrade_validator.validate_signal.return_value = True
         mock_engine.state_manager.account = _account()
@@ -319,6 +321,7 @@ def test_trade_fails_closed_when_persistence_unavailable(client):
 def test_trade_without_idem_key_sends_magic_zero_and_no_ms_comment(client):
     """Sans idem_key, aucun magic n'est inventé (magic=0, pas de croyance sur une position robot)."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.connector.execute_order.return_value = {
             "ticket": 999123,
@@ -342,6 +345,7 @@ def test_trade_without_idem_key_sends_magic_zero_and_no_ms_comment(client):
 def test_trade_with_unreliable_pre_snapshot_is_indeterminate_and_not_sent(client):
     """Snapshot pré-ordre indisponible => INDETERMINATE 504, et execute_order jamais appelé."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.pretrade_validator.validate_signal.return_value = True
         mock_engine.state_manager.account = _account()
@@ -366,6 +370,7 @@ def test_trade_status_progression_indeterminate_then_confirmed(client):
     """Réconciliation : tant qu'aucune position ne satisfait a-g => 504 INDETERMINATE ;
     dès que la position exacte apparaît => CONFIRMED."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.connector.execute_order.return_value = None  # timeout : ordre incertain
         mock_engine.pretrade_validator.validate_signal.return_value = True
@@ -426,6 +431,7 @@ def test_trade_status_confirmed_after_restart_without_resending(client):
     """Après redémarrage (mémoire vidée), /trade/status renvoie CONFIRMED et tout nouveau
     POST avec la même clé est bloqué (409) — jamais double exécution."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.connector.execute_order.return_value = {
             "ticket": 424245,
@@ -474,6 +480,7 @@ def test_crash_after_broker_fill_before_ticket_save_is_reconciled_without_resend
     du broker (magic + commentaire) et la confirmer AVEC le ticket réel, sans JAMAIS
     renvoyer l'ordre (execute_order non rappelé)."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.pretrade_validator.validate_signal.return_value = True
         mock_engine.state_manager.account = _account()
@@ -633,6 +640,7 @@ def test_metaapi_position_missing_comment_is_not_restored():
 
 def test_trade_rejects_volume_outside_broker_bounds_422(client):
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.pretrade_validator.validate_signal.return_value = True
         mock_engine.state_manager.account = _account()
@@ -651,6 +659,7 @@ def test_trade_rejects_volume_outside_broker_bounds_422(client):
 
 def test_trade_rejects_stops_level_too_close_422(client):
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.pretrade_validator.validate_signal.return_value = True
         mock_engine.state_manager.account = _account()
@@ -671,6 +680,7 @@ def test_trade_rejects_stops_level_too_close_422(client):
 
 def test_trade_rejects_invalid_symbol_quote_422(client):
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.pretrade_validator.validate_signal.return_value = True
         mock_engine.state_manager.account = _account()
