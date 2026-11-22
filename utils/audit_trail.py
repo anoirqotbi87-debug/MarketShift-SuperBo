@@ -14,10 +14,12 @@ GENESIS_ROOT_SIGNATURE = "GENESIS_ROOT_CHAIN"
 def write_external_anchor(db_path: str, anchor_path: str, hmac_secret: str) -> str:
     """
     Scelle cryptographiquement la tête du journal d'audit SQLite dans un fichier d'ancre externe.
-    Utilise HMAC-SHA256 pour garantir l'inaltérabilité de la chaîne d'audit (Palier A - Réserve 6).
+    Utilise HMAC-SHA256 pour authentifier l'ancre.
     """
     if not os.path.exists(db_path):
         raise FileNotFoundError(f"Base SQLite introuvable: {db_path}")
+    if not hmac_secret:
+        raise ValueError("Le secret HMAC de l'ancre externe ne peut pas être vide.")
 
     with sqlite3.connect(db_path) as conn:
         cursor = conn.cursor()
@@ -35,10 +37,11 @@ def write_external_anchor(db_path: str, anchor_path: str, hmac_secret: str) -> s
     if anchor_dir:
         os.makedirs(anchor_dir, exist_ok=True)
 
-    # Écriture atomique avec fichier temporaire dans le même répertoire
+    # Écriture atomique : le descripteur retourné par mkstemp doit être
+    # enveloppé avec os.fdopen (open() attend un chemin, pas un descripteur).
     temp_fd, temp_file = tempfile.mkstemp(dir=anchor_dir or None, prefix="anchor_", suffix=".tmp")
     try:
-        with open(temp_fd, "w", encoding="utf-8") as f:
+        with os.fdopen(temp_fd, "w", encoding="utf-8") as f:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
@@ -62,7 +65,7 @@ class AuditTrail:
         self.output_dir = output_dir
         if not os.path.exists(self.output_dir):
             os.makedirs(self.output_dir)
-            
+
         self.filename = os.path.join(self.output_dir, f"audit_trail_{datetime.datetime.utcnow().strftime('%Y-%m-%d')}.csv")
         self._init_file()
 
@@ -71,7 +74,7 @@ class AuditTrail:
             with open(self.filename, mode='w', newline='', encoding='utf-8') as f:
                 writer = csv.writer(f)
                 writer.writerow([
-                    "timestamp_utc", "ticket", "symbol", "direction", 
+                    "timestamp_utc", "ticket", "symbol", "direction",
                     "volume", "price", "sl", "tp", "ml_confidence", "sha256_signature"
                 ])
 
@@ -79,14 +82,14 @@ class AuditTrail:
         """Enregistre l'ordre avec une signature cryptographique."""
         try:
             timestamp = datetime.datetime.utcnow().isoformat()
-            
+
             raw_string = (
                 f"{timestamp}|{order_data.get('ticket')}|{order_data.get('symbol')}|"
                 f"{order_data.get('direction')}|{order_data.get('volume')}|{order_data.get('price')}"
             )
-            
+
             signature = hashlib.sha256(raw_string.encode('utf-8')).hexdigest()
-            
+
             with open(self.filename, mode='a', newline='', encoding='utf-8') as f:
                 writer = csv.writer(f)
                 writer.writerow([
