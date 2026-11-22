@@ -79,12 +79,13 @@ class SystemReadiness:
 
     @classmethod
     def reset(cls) -> None:
-        cls._storage_ready = True
-        cls._engine_ready = True
-        cls._broker_ready = True
-        cls._storage_reason = "Reset"
-        cls._engine_reason = "Reset"
-        cls._broker_reason = "Reset"
+        """Réinitialise la readiness en état non validé, jamais en état prêt."""
+        cls._storage_ready = False
+        cls._engine_ready = False
+        cls._broker_ready = False
+        cls._storage_reason = "Reset: vérification requise"
+        cls._engine_reason = "Reset: démarrage requis"
+        cls._broker_reason = "Reset: connexion requise"
 
 class PositionInfo(BaseModel):
     ticket: int
