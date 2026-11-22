@@ -18,6 +18,8 @@ def write_external_anchor(db_path: str, anchor_path: str, hmac_secret: str) -> s
     """
     if not os.path.exists(db_path):
         raise FileNotFoundError(f"Base SQLite introuvable: {db_path}")
+    if not hmac_secret:
+        raise ValueError("Le secret HMAC de l'ancre externe ne peut pas être vide.")
 
     with sqlite3.connect(db_path) as conn:
         cursor = conn.cursor()
@@ -35,10 +37,11 @@ def write_external_anchor(db_path: str, anchor_path: str, hmac_secret: str) -> s
     if anchor_dir:
         os.makedirs(anchor_dir, exist_ok=True)
 
-    # Écriture atomique avec fichier temporaire dans le même répertoire
+    # Écriture atomique avec fichier temporaire dans le même répertoire.
+    # mkstemp retourne un descripteur; os.fdopen (et non open) doit l'envelopper.
     temp_fd, temp_file = tempfile.mkstemp(dir=anchor_dir or None, prefix="anchor_", suffix=".tmp")
     try:
-        with open(temp_fd, "w", encoding="utf-8") as f:
+        with os.fdopen(temp_fd, "w", encoding="utf-8") as f:
             f.write(content)
             f.flush()
             os.fsync(f.fileno())

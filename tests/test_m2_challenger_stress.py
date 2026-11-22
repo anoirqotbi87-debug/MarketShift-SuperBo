@@ -25,8 +25,10 @@ import datetime
 import threading
 from typing import Dict, Any, List, Optional
 import pytest
+import sqlite3
 
 from core.interfaces import IBrokerConnector, AccountInfo, PositionInfo, OrderType
+from infrastructure.config import Config, AppConfig
 from infrastructure.telegram_notifier import TelegramNotifier
 from infrastructure.broker_router import BrokerRouter
 from agents.kill_switch import KillSwitch
@@ -51,7 +53,8 @@ class StressMockBrokerConnector(IBrokerConnector):
             free_margin=50000.0,
             margin_level=1000.0,
             currency="USD",
-            server="StressServer"
+            server="StressServer",
+            trade_mode=0
         )
         self.positions: List[PositionInfo] = []
         self.history_deals: List[Any] = []
@@ -309,9 +312,13 @@ class TestChallenge3EngineDisconnectLatching:
     Simulate reconnect on loop 11 and confirm latch resets.
     """
 
-    def test_engine_disconnect_latching_10_loops_and_reconnect(self):
+    def test_engine_disconnect_latching_10_loops_and_reconnect(self, tmp_path, monkeypatch):
         connector = StressMockBrokerConnector(connected=False)
         mock_notifier = StressMockNotifier(enabled=True)
+        test_db = tmp_path / "engine_disconnect.db"
+        with sqlite3.connect(test_db):
+            pass
+        monkeypatch.setattr(Config, "SQLITE_DB_PATH", str(test_db), raising=False)
 
         engine = Engine(connector=connector, notifier=mock_notifier)
         assert engine._broker_disconnected_latched is False
@@ -415,7 +422,8 @@ class TestChallenge4FailSafeMode:
         assert len(connector.positions) == 0
 
     @pytest.mark.asyncio
-    async def test_engine_failsafe_trading_with_empty_credentials_notifier(self):
+    async def test_engine_failsafe_trading_with_empty_credentials_notifier(self, monkeypatch):
+        monkeypatch.setattr(Config, "DEMO_TRADING_ENABLED", True)
         disabled_notifier = TelegramNotifier(bot_token="", chat_id="", auto_start=False)
         assert disabled_notifier.enabled is False
 
@@ -425,6 +433,11 @@ class TestChallenge4FailSafeMode:
 
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (999999, "unused", "StressServer"))
+        assert engine.state_manager.update_state() is True
 
         # Enfilage d'un ordre
         order_payload = {

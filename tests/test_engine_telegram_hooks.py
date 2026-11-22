@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from core.interfaces import IBrokerConnector, AccountInfo, PositionInfo, OrderType, Signal
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -70,7 +70,8 @@ class MockBrokerConnector(IBrokerConnector):
             free_margin=10000.0,
             margin_level=1000.0,
             currency="USD",
-            server="MockServer"
+            server="MockServer",
+            trade_mode=0
         )
         self.positions: List[PositionInfo] = []
         self.history_deals: List[MockDeal] = []
@@ -284,6 +285,12 @@ class MockTelegramNotifier:
 class TestEngineTradeOpenHook:
     """Vérifie le déclenchement de notify_trade_opened lors de l'exécution d'un ordre."""
 
+    @pytest.fixture(autouse=True)
+    def configured_demo_identity(self):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")), \
+                patch.object(Config, "DEMO_TRADING_ENABLED", True):
+            yield
+
     @pytest.mark.asyncio
     async def test_order_routing_worker_dispatches_trade_opened_buy(self):
         """Vérifie que l'exécution d'un ordre BUY déclenche notify_trade_opened avec tous les champs."""
@@ -296,6 +303,14 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        assert engine.state_manager.update_state() is True
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        assert engine.state_manager.update_state() is True
 
         # Enfilage d'un ordre simulé
         payload = {
@@ -342,6 +357,10 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        assert engine.state_manager.update_state() is True
 
         payload = {
             'symbol': 'USDJPY',
@@ -382,6 +401,10 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        assert engine.state_manager.update_state() is True
 
         payload = {
             'symbol': 'GBPUSD',
@@ -417,6 +440,10 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        assert engine.state_manager.update_state() is True
 
         payload = {
             'symbol': 'EURUSD',
@@ -852,18 +879,147 @@ class TestEngineLifecycleAndWiring:
         assert engine.notifier == custom_notifier
         assert engine.kill_switch.notifier == custom_notifier
 
-    def test_engine_start_and_stop_controls_notifier_lifecycle(self):
+    def test_engine_start_and_stop_controls_notifier_lifecycle(self, tmp_path):
         """Vérifie que Engine.start() et Engine.stop() déclenchent start() et stop() sur le notificateur."""
+        import sqlite3
         from application.engine import Engine
 
         mock_connector = MockBrokerConnector(connected=True)
         mock_notifier = MockTelegramNotifier(enabled=True)
+        test_db = tmp_path / "engine_lifecycle.db"
+        with sqlite3.connect(test_db):
+            pass
 
-        engine = Engine(connector=mock_connector, notifier=mock_notifier)
+        with patch.object(Config, "SQLITE_DB_PATH", str(test_db), create=True), \
+             patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine = Engine(connector=mock_connector, notifier=mock_notifier)
 
-        with patch.object(engine, "_run_async_loop_thread"):
-            engine.start()
-            assert mock_notifier.started is True
+            with patch.object(engine, "_run_async_loop_thread"):
+                assert engine.start() is True
+                assert mock_notifier.started is True
 
-            engine.stop()
-            assert mock_notifier.stopped is True
+                engine.stop()
+                assert mock_notifier.stopped is True
+
+class TestAtomicPauseDispatchGate:
+    @pytest.fixture(autouse=True)
+    def allow_demo_order_submissions(self):
+        with patch.object(Config, "DEMO_TRADING_ENABLED", True):
+            yield
+
+    def _ready_engine(self):
+        from application.engine import Engine
+        connector = MockBrokerConnector(connected=True)
+        engine = Engine(connector=connector)
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        assert engine.state_manager.update_state() is True
+        return engine, connector
+
+    def _payload(self):
+        return {
+            "symbol": "EURUSD",
+            "direction": OrderType.BUY,
+            "volume": 0.1,
+            "sl_price": 1.0800,
+            "tp_price": 1.0900,
+            "magic": 11001,
+            "order_comment": "pause-gate-test",
+        }
+
+    def test_final_dispatch_gate_rejects_by_default_without_demo_opt_in(self):
+        with patch.object(Config, "DEMO_TRADING_ENABLED", False), \
+                patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            result = engine._execute_order_with_pause_gate(self._payload())
+        assert result is None
+        assert connector.executed_orders == []
+
+    def test_final_dispatch_gate_rejects_order_after_pause(self):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            engine.state_manager.pause()
+            result = engine._execute_order_with_pause_gate(self._payload())
+        assert result is None
+        assert connector.executed_orders == []
+
+    def test_manual_kill_latches_before_waiting_for_dispatch_lock(self):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            assert engine._order_dispatch_lock.acquire(blocking=False)
+            kill_finished = threading.Event()
+            dispatch_result = []
+
+            kill_thread = threading.Thread(
+                target=lambda: (engine.activate_kill_switch("TEST_MANUAL_KILL"), kill_finished.set())
+            )
+            kill_thread.start()
+            deadline = time.monotonic() + 2.0
+            while engine._kill_switch_requested is not True and time.monotonic() < deadline:
+                time.sleep(0.005)
+            assert engine._kill_switch_requested is True
+
+            dispatch_thread = threading.Thread(
+                target=lambda: dispatch_result.append(engine._execute_order_with_pause_gate(self._payload()))
+            )
+            dispatch_thread.start()
+            time.sleep(0.02)
+            engine._order_dispatch_lock.release()
+
+            kill_thread.join(timeout=2.0)
+            dispatch_thread.join(timeout=2.0)
+            assert not kill_thread.is_alive()
+            assert not dispatch_thread.is_alive()
+            assert kill_finished.is_set()
+            assert engine.kill_switch.is_triggered is True
+            assert dispatch_result == [None]
+            assert connector.executed_orders == []
+
+    def test_pause_timeout_reports_unfinished_inflight_dispatch_but_keeps_pause_set(self):
+        engine, _connector = self._ready_engine()
+        assert engine._order_dispatch_lock.acquire(blocking=False)
+        try:
+            with pytest.raises(TimeoutError, match="Aucun nouveau dispatch"):
+                engine.pause_trading(wait_timeout=0.01)
+            assert engine.state_manager.is_paused is True
+        finally:
+            engine._order_dispatch_lock.release()
+
+    def test_pause_waits_until_inflight_broker_dispatch_finishes(self):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            dispatch_started = threading.Event()
+            release_dispatch = threading.Event()
+            pause_finished = threading.Event()
+            original_execute = connector.execute_order
+
+            def blocked_execute(*args, **kwargs):
+                dispatch_started.set()
+                assert release_dispatch.wait(timeout=3.0)
+                return original_execute(*args, **kwargs)
+
+            connector.execute_order = blocked_execute
+            dispatch_thread = threading.Thread(
+                target=engine._execute_order_with_pause_gate,
+                args=(self._payload(),),
+            )
+            dispatch_thread.start()
+            assert dispatch_started.wait(timeout=2.0)
+
+            pause_thread = threading.Thread(
+                target=lambda: (engine.pause_trading(), pause_finished.set())
+            )
+            pause_thread.start()
+            assert not pause_finished.wait(timeout=0.1)
+
+            release_dispatch.set()
+            dispatch_thread.join(timeout=2.0)
+            pause_thread.join(timeout=2.0)
+
+            assert not dispatch_thread.is_alive()
+            assert not pause_thread.is_alive()
+            assert pause_finished.is_set()
+            assert engine.state_manager.is_paused is True
+            assert len(connector.executed_orders) == 1
+

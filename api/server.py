@@ -48,18 +48,35 @@ class ServerReadiness:
     """Superviseur d'état et d'éligibilité pour les endpoints API (Palier A - Réserve 2)."""
 
     @classmethod
-    def set_ready(cls) -> None:
-        SystemReadiness.set_storage_ready(True, "Prêt")
-        SystemReadiness.set_engine_ready(True, "Prêt")
-        SystemReadiness.set_broker_ready(True, "Prêt")
-
-    @classmethod
     def is_ready(cls) -> bool:
         return SystemReadiness.is_ready()
 
     @classmethod
     def get_status(cls) -> Dict[str, Any]:
         return SystemReadiness.get_status_summary()
+
+
+def _engine_is_operational() -> bool:
+    """Vérifie readiness déclarée ET connectivité/compte courants au point d'entrée API."""
+    if not _engine or not ServerReadiness.is_ready():
+        return False
+    if not getattr(_engine, "is_ready", False) or getattr(_engine, "_broker_transitioning", False) is True:
+        return False
+    connector = getattr(_engine, "connector", None)
+    state_manager = getattr(_engine, "state_manager", None)
+    account = getattr(state_manager, "account", None)
+    expected_login, _password, expected_server = Config.get_broker_credentials()
+    from application.engine import validate_demo_account_context
+    freshness_check = getattr(state_manager, "is_fresh", None)
+    try:
+        state_fresh = bool(freshness_check(Config.BROKER_STATE_MAX_AGE_SECONDS)) if callable(freshness_check) else False
+    except Exception:
+        state_fresh = False
+    return bool(
+        getattr(connector, "connected", False)
+        and state_fresh
+        and validate_demo_account_context(account, expected_login, expected_server)
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -187,6 +204,7 @@ async def add_private_network_access_header(request: Request, call_next):
     return response
 
 _engine: Optional[Engine] = None
+_broker_account_transition_lock = threading.Lock()
 
 
 def init_api(engine: Engine):
@@ -534,24 +552,29 @@ class ControlCommand(BaseModel):
 
 @app.post("/control")
 def control_bot(cmd: ControlCommand, api_key: str = Depends(verify_api_key)):
-    if not ServerReadiness.is_ready() or (_engine and not getattr(_engine, "is_ready", True)):
-        raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
-
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
 
+    # Les commandes d'arrêt restent disponibles même si le système n'est pas prêt.
+    # Les commandes de reprise/réarmement exigent une readiness complète.
+    if cmd.action in ("resume", "reset_kill") and not _engine_is_operational():
+        raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
+
     if cmd.action == "pause":
-        _engine.state_manager.pause()
-        return {"message": "Pausé"}
+        try:
+            _engine.pause_trading()
+            return {"message": "Pausé"}
+        except TimeoutError as exc:
+            raise HTTPException(status_code=503, detail=str(exc))
     elif cmd.action == "resume":
         _engine.state_manager.resume()
         return {"message": "Repris"}
     elif cmd.action == "kill":
-        _engine.kill_switch.activate("MANUAL_TRIGGER_API")
+        _engine.activate_kill_switch("MANUAL_TRIGGER_API")
         return {"message": "Kill Switch Activé !"}
     elif cmd.action == "reset_kill":
         try:
-            _engine.kill_switch.reset(confirm_token=cmd.confirm_token)
+            _engine.reset_kill_switch(confirm_token=cmd.confirm_token)
             return {"message": "Kill Switch Désactivé avec succès."}
         except PermissionError as pe:
             raise HTTPException(status_code=403, detail=str(pe))
@@ -1298,14 +1321,22 @@ class TradeRequest(BaseModel):
 
 @app.post("/trade")
 def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
-    if not ServerReadiness.is_ready() or (_engine and not getattr(_engine, "is_ready", True)):
-        raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
+    if not _engine_is_operational():
+        raise HTTPException(status_code=503, detail="Fail-Closed: Engine, stockage ou broker non prêt")
 
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
 
+    if getattr(Config, "DEMO_TRADING_ENABLED", False) is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Soumission d'ordres démo désactivée: DEMO_TRADING_ENABLED doit être activé explicitement après vérification du compte.",
+        )
+
     if _engine.kill_switch.is_triggered:
         raise HTTPException(status_code=403, detail="KILL SWITCH IS ACTIVE")
+    if getattr(_engine.state_manager, "is_paused", False) is True:
+        raise HTTPException(status_code=403, detail="Bot en pause: nouvelle soumission d'ordre interdite")
 
     dir_upper = req.direction.upper()
     if dir_upper not in ("BUY", "SELL"):
@@ -1346,37 +1377,63 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
         raise HTTPException(status_code=422, detail="Sécurité Trading : Stop Loss nul ou invalide interdit.")
 
     # 2. Validation par le PreTradeValidator (Sanity checks, marge, rate-limit, spread)
-    if hasattr(_engine, "pretrade_validator") and _engine.pretrade_validator:
-        try:
-            account = _engine.state_manager.account
-            positions = _engine.state_manager.positions
-            sym_info = _engine.connector.get_symbol_info(req.symbol)
-            spread_pips = float(getattr(sym_info, "spread", 1.0)) * _engine._get_pip_size(req.symbol) / max(1e-5, _engine._get_pip_size(req.symbol))
-            
-            synthetic_signal = Signal(
-                symbol=req.symbol,
-                direction=order_type,
-                confidence=1.0,
-                source="Manual_API",
-                sl_pips=req.sl_pips or 20.0,
-                tp_pips=req.tp_pips or 35.0
-            )
+    validator = getattr(_engine, "pretrade_validator", None)
+    if validator is None:
+        logging.critical("[API] PreTradeValidator absent : ordre manuel refusé fail-closed.")
+        raise HTTPException(
+            status_code=503,
+            detail="Ordre rejeté (Fail-Closed) : PreTradeValidator indisponible.",
+        )
+    try:
+        account = _engine.state_manager.account
+        positions = _engine.state_manager.positions
+        sym_info = _engine.connector.get_symbol_info(req.symbol)
+        if sym_info is None:
+            raise RuntimeError("Informations de symbole indisponibles pour PreTradeValidator.")
 
-            is_valid = _engine.pretrade_validator.validate_signal(
-                signal=synthetic_signal,
-                account=account,
-                current_spread_pips=spread_pips,
-                open_positions=positions
-            )
-            if not is_valid:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Ordre rejeté par le PreTradeValidator (contrôles de risque, marge ou spread non satisfaits)."
-                )
-        except HTTPException:
-            raise
-        except Exception as e:
-            logging.error(f"[API] Erreur PreTradeValidator lors de l'ordre manuel : {e}")
+        pip_size_for_spread = float(_engine._get_pip_size(req.symbol))
+        point_for_spread = float(getattr(sym_info, "point", 0) or 0)
+        spread_points = float(getattr(sym_info, "spread", -1))
+        if (
+            not math.isfinite(pip_size_for_spread)
+            or pip_size_for_spread <= 0
+            or not math.isfinite(point_for_spread)
+            or point_for_spread <= 0
+            or not math.isfinite(spread_points)
+            or spread_points < 0
+        ):
+            raise RuntimeError("Données de spread/point invalides pour PreTradeValidator.")
+        spread_pips = spread_points * point_for_spread / pip_size_for_spread
+
+        synthetic_signal = Signal(
+            symbol=req.symbol,
+            direction=order_type,
+            confidence=1.0,
+            source="Manual_API",
+            sl_pips=req.sl_pips or 20.0,
+            tp_pips=req.tp_pips or 35.0
+        )
+
+        is_valid = validator.validate_signal(
+            signal=synthetic_signal,
+            account=account,
+            current_spread_pips=spread_pips,
+            open_positions=positions
+        )
+    except Exception as e:
+        logging.critical(
+            f"[API] PreTradeValidator indisponible ou en erreur : ordre manuel refusé fail-closed ({type(e).__name__})."
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Ordre rejeté (Fail-Closed) : validation pré-trade indisponible.",
+        ) from e
+
+    if is_valid is not True:
+        raise HTTPException(
+            status_code=400,
+            detail="Ordre rejeté par le PreTradeValidator (contrôles de risque, marge ou spread non satisfaits)."
+        )
 
     # 2.1 Contrôle de risque monétaire absolu vs capital (Garde-fou adaptatif - FAIL-CLOSED)
     try:
@@ -1635,16 +1692,19 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
                 ),
             )
 
-    # 3. Exécution avec Stop Loss garanti côté broker
-    result = _engine.connector.execute_order(
-        req.symbol,
-        order_type,
-        req.volume,
-        sl=float(effective_sl),
-        tp=float(tp_to_send),
-        magic=order_magic or 0,
-        comment=order_comment,
-    )
+    # 3. Exécution avec Stop Loss garanti côté broker.
+    # Le dispatch manuel passe par le même verrou final que le worker Engine:
+    # aucun chemin API ne doit contourner la pause/Kill Switch/readiness atomiques.
+    manual_payload = {
+        "symbol": req.symbol,
+        "direction": order_type,
+        "volume": req.volume,
+        "sl_price": float(effective_sl),
+        "tp_price": float(tp_to_send),
+        "magic": order_magic or 0,
+        "order_comment": order_comment,
+    }
+    result = _engine._execute_order_with_pause_gate(manual_payload)
 
     if not result:
         # En cas d'échec explicite (retcode != DONE), un doute subsiste sur la présence
@@ -1858,6 +1918,8 @@ class CloseRequest(BaseModel):
 def close_trade(req: CloseRequest, api_key: str = Depends(verify_api_key)):
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
+    if not _engine_is_operational():
+        raise HTTPException(status_code=503, detail="Fail-Closed: Engine, stockage ou broker non prêt")
     # M-14: Vérification d'appartenance du ticket aux positions ouvertes du compte actif
     open_positions = getattr(_engine.state_manager, "positions", [])
     ticket_found = any(getattr(p, "ticket", None) == req.ticket for p in open_positions)
@@ -2626,7 +2688,7 @@ class BrokerConnectRequest(BaseModel):
     login: int
     password: str
     broker_name: str = "Custom"
-    account_type: str = "DEMO"
+    account_type: str
 
 
 class BrokerTestRequest(BaseModel):
@@ -2776,7 +2838,16 @@ async def list_broker_accounts(api_key: str = Depends(verify_api_key)):
 
 @app.post("/brokers/test-connection")
 async def test_broker_connection(req: BrokerTestRequest, api_key: str = Depends(verify_api_key)):
-    """Teste l'authentification MT5 (server/login/password) avec timeout strict 4s."""
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération broker est déjà en cours")
+    try:
+        return await _test_broker_connection_locked(req, api_key)
+    finally:
+        _broker_account_transition_lock.release()
+
+
+async def _test_broker_connection_locked(req: BrokerTestRequest, api_key: str):
+    """Teste l'authentification MT5 sans chevauchement avec une transition broker."""
     result = await _broker_test_connection(req.server, req.login, req.password)
     logging.info(f"[Broker] Test connexion server={req.server} login={req.login} -> success={result.get('success')}")
     return result
@@ -2784,6 +2855,14 @@ async def test_broker_connection(req: BrokerTestRequest, api_key: str = Depends(
 
 @app.post("/brokers/connect")
 async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depends(verify_api_key)):
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération de gestion des comptes broker est déjà en cours")
+    try:
+        return await _connect_broker_account_locked(req, api_key)
+    finally:
+        _broker_account_transition_lock.release()
+
+async def _connect_broker_account_locked(req: BrokerConnectRequest, api_key: str):
     """
     Mode 100% WebTrader : N'OUVRE JAMAIS le terminal desktop (pas de mt5.initialize()).
 
@@ -2800,7 +2879,9 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
         return {"success": False, "error": "Numéro de compte (login) invalide"}
     if not req.password:
         return {"success": False, "error": "Mot de passe manquant"}
-    account_type = "REAL" if (req.account_type or "DEMO").upper() == "REAL" else "DEMO"
+    account_type = (req.account_type or "").strip().upper()
+    if account_type not in {"DEMO", "REAL"}:
+        return {"success": False, "error": "Type de compte invalide: utilisez explicitement DEMO ou REAL"}
 
     # 2. Persistance immédiate (chiffrée)
     encrypted = encrypt_secret(req.password)
@@ -2822,8 +2903,14 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
                 equity=0.0,
                 currency="USD",
                 last_result="WebTrader · en attente de vérification",
+                is_active=False,
             )
         else:
+            if acc.is_active is True:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Le compte actif ne peut pas être modifié directement; arrêtez le moteur et changez explicitement de compte avant sa mise à jour",
+                )
             acc.balance = float(getattr(acc, "balance", 0.0) or 0.0)
             acc.equity = float(getattr(acc, "equity", 0.0) or 0.0)
             acc.currency = acc.currency or "USD"
@@ -2832,11 +2919,7 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
             acc.broker_name = req.broker_name
             acc.account_type = account_type
 
-        # Premier compte => actif
-        active_count = db.query(BrokerAccount).filter(BrokerAccount.is_active == True).count()
-        if active_count == 0:
-            acc.is_active = True
-
+        # Enregistrement ≠ activation: seul switch_active_broker peut sélectionner un compte validé.
         db.add(acc)
         db.commit()
         db.refresh(acc)
@@ -2846,6 +2929,9 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
 
     # 3. Vérification réseau best-effort en arrière-plan (jamais bloquant)
     async def _probe_and_record(account_id_: int, server_: str, login_: int, password_: str) -> None:
+        if not _broker_account_transition_lock.acquire(blocking=False):
+            logging.info(f"[Broker] Sonde automatique ignorée pendant une autre opération broker (account #{account_id_})")
+            return
         try:
             probe = await _broker_test_connection(server_, login_, password_)
             db_p = SessionLocal()
@@ -2863,6 +2949,8 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
                 db_p.close()
         except Exception as e:
             logging.warning(f"[Broker] Vérification réseau en arrière-plan échouée (account #{account_id_}): {e}")
+        finally:
+            _broker_account_transition_lock.release()
 
     asyncio.create_task(_probe_and_record(account_id, server_s, req.login, req.password))
 
@@ -2872,17 +2960,25 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
 
 @app.post("/brokers/switch-active")
 async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(verify_api_key)):
-    """
-    Bascule à chaud l'Engine sur le compte sélectionné.
-    Reconstruit un BrokerRouter(Primary=compte cible, Fallback=compte .env) et rebranche
-    les références partagées de l'Engine SANS casser la boucle d'exécution principale.
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération de gestion des comptes broker est déjà en cours")
+    try:
+        return await _switch_active_broker_locked(req, api_key)
+    finally:
+        _broker_account_transition_lock.release()
 
-    En cas d'échec de la tentative de connexion, l'état actif précédent est restauré
-    (le compte qui était actif redevient actif).
-    """
+async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
+    """Prépare un compte démo configuré lorsque le moteur est arrêté; aucune bascule à chaud."""
     global _engine
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
+    if getattr(_engine, "running", False) is True:
+        raise HTTPException(status_code=409, detail="Arrêtez le moteur avant de changer de compte; la bascule à chaud est désactivée par sécurité")
+
+    # Conserver les références runtime précédentes pour un rollback cohérent.
+    previous_runtime_connector = _engine.connector
+    previous_state_connector = getattr(_engine.state_manager, "connector", None)
+    previous_kill_connector = getattr(_engine.kill_switch, "connector", None) if hasattr(_engine, "kill_switch") else None
 
     db = SessionLocal()
     try:
@@ -2895,71 +2991,94 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
         if not password:
             raise HTTPException(status_code=500, detail="Impossible de déchiffrer le mot de passe du compte")
 
-        # Mémoriser l'état actuel pour restauration en cas d'échec
-        previous_active_id = None
-        prev_active = db.query(BrokerAccount).filter(BrokerAccount.is_active == True).first()
-        if prev_active:
-            previous_active_id = prev_active.id
-
-        # Valeur locale
+        # Valeurs locales conservées après fermeture de session DB.
         acc_id = acc.id
-        acc_server = acc.server
-        acc_login = acc.login
+        acc_server = str(acc.server or "").strip()
+        acc_login = int(acc.login or 0)
+        acc_type = str(acc.account_type or "").strip().upper()
+        expected_login, _expected_password, expected_server = Config.get_broker_credentials()
+        if acc_type != "DEMO":
+            raise HTTPException(status_code=403, detail="Fail-Closed: seuls les comptes explicitement DEMO peuvent être activés")
+        if acc_login != int(expected_login or 0) or acc_server.casefold() != str(expected_server or "").strip().casefold():
+            raise HTTPException(status_code=409, detail="Fail-Closed: le compte cible ne correspond pas à l'identité broker autorisée dans la configuration active")
 
-        # Marquage actif : seul le compte cible devient actif
-        db.query(BrokerAccount).update({BrokerAccount.is_active: False})
-        acc.is_active = True
-        db.commit()
-        db.refresh(acc)
+        account_public = _broker_public_dict(acc)
     finally:
         db.close()
 
-    async def _restore_active_state():
-        """Restaure l'état d'activation précédent après un échec."""
-        try:
-            db_r = SessionLocal()
+    def _restore_runtime_state(candidate_router=None):
+        """Restaure les références runtime sans réautoriser le trading."""
+        if candidate_router is not None:
             try:
-                from infrastructure.models import BrokerAccount
-                db_r.query(BrokerAccount).update({BrokerAccount.is_active: False})
-                if previous_active_id:
-                    prev = db_r.query(BrokerAccount).filter(BrokerAccount.id == previous_active_id).first()
-                    if prev:
-                        prev.is_active = True
-                db_r.commit()
-            finally:
-                db_r.close()
-        except Exception as e:
-            logging.error(f"[Broker] Erreur restauration état: {e}")
-        return None
+                candidate_router.disconnect()
+            except Exception as disconnect_error:
+                logging.error(f"[Broker] Erreur déconnexion routeur candidat: {disconnect_error}")
+        _engine.connector = previous_runtime_connector
+        if hasattr(_engine.state_manager, "connector"):
+            _engine.state_manager.connector = previous_state_connector
+        if hasattr(_engine, "kill_switch") and hasattr(_engine.kill_switch, "connector"):
+            _engine.kill_switch.connector = previous_kill_connector
+        _engine.is_ready = False
+        _engine._broker_transitioning = False
+        SystemReadiness.set_engine_ready(False, "Rollback runtime; revalidation explicite requise")
+        SystemReadiness.set_broker_ready(False, "Rollback runtime; revalidation explicite requise")
+        try:
+            _engine.state_manager.invalidate_snapshot()
+        except Exception as invalidate_error:
+            logging.error(f"[Broker] Erreur invalidation snapshot après rollback: {invalidate_error}")
 
-    # 2. Test de connexion réel (timeout strict)
-    test = await _broker_test_connection(acc_server, acc_login, password)
+    # Invalider l'ancien état avant toute sonde, mutation persistée ou connexion candidate.
+    _engine._broker_transitioning = True
+    _engine.is_ready = False
+    SystemReadiness.set_engine_ready(False, "Changement de compte en préparation")
+    SystemReadiness.set_broker_ready(False, "Changement de compte en préparation")
+    _engine.state_manager.invalidate_snapshot()
+
+    # 2. Test de connexion réel (timeout strict); la sélection persistée reste inchangée.
+    try:
+        test = await _broker_test_connection(acc_server, acc_login, password)
+    except Exception as probe_error:
+        _restore_runtime_state()
+        logging.error(f"[Broker] Sonde de connexion échouée: {probe_error}", exc_info=True)
+        return {"success": False, "error": "Échec de la sonde du compte cible"}
     if not test.get("success"):
-        await _restore_active_state()
-        logging.warning(f"[Broker] Switch vers #{acc_login} échoué (test MT5 refusé). État restauré.")
+        _restore_runtime_state()
+        logging.warning(f"[Broker] Switch vers #{acc_login} échoué (test MT5 refusé); compte actif persistant inchangé.")
         return {"success": False, "error": test.get("error", "Échec de connexion MT5")}
 
     # 3. Reconstruire le routeur avec le compte cible en Primary et le .env en Fallback
+    new_router = None
     try:
         from infrastructure.mt5_connector import MT5Connector
         from infrastructure.broker_router import BrokerRouter
 
-        target = MT5Connector(acc_login, password, acc_server)
+        target = MT5Connector(acc_login, password, acc_server, enforce_demo_only=True)
         login_cfg = 0
         try:
-            from infrastructure.config import Config
             login_cfg = int(Config.XM_LOGIN) if Config.XM_LOGIN else 0
         except Exception:
             pass
-        fallback = MT5Connector(login_cfg, "", "")
+        fallback = MT5Connector(login_cfg, "", "", enforce_demo_only=True)
 
         new_router = BrokerRouter(primary=target, fallback=fallback)
 
+        # Verrouiller la readiness et purger le snapshot AVANT toute connexion/changement.
+        _engine._broker_transitioning = True
+        _engine.is_ready = False
+        SystemReadiness.set_engine_ready(False, "Bascule broker en cours")
+        SystemReadiness.set_broker_ready(False, "Bascule broker en cours")
+        _engine.state_manager.invalidate_snapshot()
+
         # Connexion immédiate au primaire (pour appliquer le switch maintenant)
         if not new_router.connect():
-            await _restore_active_state()
+            _restore_runtime_state(new_router)
             logging.warning(f"[Broker] Switch vers #{acc_login} échoué (Router.connect refusé). État restauré.")
             return {"success": False, "error": "Impossible de se connecter au compte cible (MT5 refusé)"}
+
+        # Une sélection explicite ne doit jamais basculer silencieusement sur le fallback.
+        if getattr(new_router, "_active_broker", None) is not target:
+            _restore_runtime_state(new_router)
+            return {"success": False, "error": "Compte cible indisponible; bascule automatique vers le fallback interdite"}
 
         # Rebrancher les références de l'Engine sans modifier l'architecture
         _engine.connector = new_router
@@ -2970,36 +3089,116 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
 
         # Rafraîchir l'état du compte
         try:
-            _engine.state_manager.update_state()
+            state_updated = _engine.state_manager.update_state()
         except Exception as e:
+            state_updated = False
             logging.error(f"[Broker] Erreur refresh state_manager après switch: {e}")
 
+        from application.engine import validate_demo_account_context
+        state_fresh = _engine.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+        account_valid = validate_demo_account_context(_engine.state_manager.account, acc_login, acc_server)
+        if not state_updated or not state_fresh or not account_valid:
+            _restore_runtime_state(new_router)
+            return {"success": False, "error": "Compte cible refusé: snapshot absent/périmé, compte non démo ou identité divergente"}
+
+        # L'ancien routeur ne doit pas rester connecté après validation du nouveau.
+        if previous_runtime_connector is not None and previous_runtime_connector is not new_router:
+            try:
+                previous_runtime_connector.disconnect()
+            except Exception as disconnect_error:
+                logging.warning(f"[Broker] Ancien routeur non déconnecté après switch validé: {disconnect_error}")
+
+        SystemReadiness.set_broker_ready(True, "Compte démo cible connecté et récupéré; redémarrage Engine requis")
+        SystemReadiness.set_engine_ready(False, "Moteur arrêté après changement de compte; redémarrage explicite requis")
+        _engine.is_ready = False
+
+        # Persist only after runtime connection and the demo snapshot have passed validation.
+        db_commit = SessionLocal()
+        try:
+            from infrastructure.models import BrokerAccount
+            db_commit.query(BrokerAccount).update({BrokerAccount.is_active: False})
+            target_record = db_commit.query(BrokerAccount).filter(BrokerAccount.id == acc_id).first()
+            if target_record is None:
+                raise RuntimeError("Le compte cible a disparu avant la validation persistée")
+            target_record.is_active = True
+            db_commit.commit()
+        except Exception:
+            db_commit.rollback()
+            raise
+        finally:
+            db_commit.close()
+
+        _engine._broker_transitioning = False
+
         logging.warning(f"[Broker] 🔄 Engine basculé sur compte #{acc_login} ({acc_server})")
-        return {"success": True, "account": _broker_public_dict(acc)}
+        return {"success": True, "account": account_public}
     except Exception as e:
-        await _restore_active_state()
+        _restore_runtime_state(new_router)
         logging.error(f"[Broker] Erreur switch-active: {e}", exc_info=True)
         return {"success": False, "error": str(e)}
 
 
 @app.delete("/brokers/accounts/{account_id}")
 async def delete_broker_account(account_id: int, api_key: str = Depends(verify_api_key)):
-    """Supprime un compte enregistré de la base SQLite."""
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération de gestion des comptes broker est déjà en cours")
+    try:
+        return await _delete_broker_account_locked(account_id, api_key)
+    finally:
+        _broker_account_transition_lock.release()
+
+async def _delete_broker_account_locked(account_id: int, api_key: str):
+    """Supprime un compte; la suppression de l'actif invalide le runtime sans auto-failover."""
+    global _engine
     db = SessionLocal()
+    transition_started = False
     try:
         from infrastructure.models import BrokerAccount
         acc = db.query(BrokerAccount).filter(BrokerAccount.id == account_id).first()
         if not acc:
             raise HTTPException(status_code=404, detail="Compte introuvable")
-        was_active = acc.is_active
+        was_active = acc.is_active is True
+
+        if was_active and _engine is not None:
+            if getattr(_engine, "running", False) is True:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Arrêtez le moteur avant de supprimer le compte broker actif; aucun changement à chaud n'est autorisé",
+                )
+            _engine._broker_transitioning = True
+            transition_started = True
+            _engine.is_ready = False
+            SystemReadiness.set_engine_ready(False, "Suppression du compte broker actif")
+            SystemReadiness.set_broker_ready(False, "Suppression du compte broker actif")
+            try:
+                _engine.state_manager.invalidate_snapshot()
+            except Exception as invalidate_error:
+                logging.error(f"[Broker] Impossible d'invalider le snapshot avant suppression: {invalidate_error}")
+                raise HTTPException(status_code=503, detail="Suppression refusée: snapshot runtime non invalidé")
+            runtime_connectors = (
+                _engine.connector,
+                getattr(_engine.state_manager, "connector", None),
+                getattr(getattr(_engine, "kill_switch", None), "connector", None),
+            )
+            seen_connectors = set()
+            try:
+                for runtime_connector in runtime_connectors:
+                    if runtime_connector is None or id(runtime_connector) in seen_connectors:
+                        continue
+                    seen_connectors.add(id(runtime_connector))
+                    runtime_connector.disconnect()
+            except Exception as disconnect_error:
+                logging.error(f"[Broker] Impossible de déconnecter toutes les références broker avant suppression: {disconnect_error}")
+                raise HTTPException(status_code=503, detail="Suppression refusée: déconnexion broker impossible")
+
         db.delete(acc)
         db.commit()
-        if was_active:
-            # Rendre le premier compte restant actif si l'actif a été supprimé
-            remaining = db.query(BrokerAccount).order_by(BrokerAccount.id).first()
-            if remaining:
-                remaining.is_active = True
-                db.commit()
-        return {"success": True}
+        # Ne jamais activer automatiquement un autre compte: il doit passer par switch_active_broker.
+        return {"success": True, "active_account_cleared": bool(was_active)}
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
+        if transition_started and _engine is not None:
+            _engine._broker_transitioning = False

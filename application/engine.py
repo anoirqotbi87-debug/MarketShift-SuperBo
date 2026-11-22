@@ -95,6 +95,27 @@ from ml.trainer import MLTrainer
 from ml.predictor import MLPredictor
 
 
+def validate_demo_account_context(account, expected_login: int, expected_server: str) -> bool:
+    """Valide strictement le compte attendu et sa certification démo, sans accès broker."""
+    if account is None:
+        return False
+    try:
+        actual_login = int(account.login)
+        actual_server = str(account.server).strip()
+        is_certified_demo = account.is_certified_demo
+        expected_login = int(expected_login)
+        expected_server = str(expected_server).strip()
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return bool(
+        is_certified_demo is True
+        and expected_login > 0
+        and actual_login == expected_login
+        and bool(expected_server)
+        and actual_server.casefold() == expected_server.casefold()
+    )
+
+
 class Engine:
     def __init__(self, connector: IBrokerConnector, db_session=None, notifier: Optional[Any] = None):
         self.connector     = connector
@@ -164,6 +185,10 @@ class Engine:
 
         # Anti-spam alerte déconnexion MT5 (latch)
         self._broker_disconnected_latched: bool = False
+        self._broker_transitioning: bool = False
+        # Sérialise le dernier contrôle de pause et l'appel broker avec la commande pause API.
+        self._order_dispatch_lock = threading.Lock()
+        self._kill_switch_requested: bool = False
         
         # Anti-spam des signaux (un seul signal par bougie par symbole)
         # File de reconciliation des ordres fantomes (suite a timeout MT5)
@@ -172,7 +197,12 @@ class Engine:
 
         self._last_signal_candle: Dict[str, datetime.datetime] = {}
 
-        self.is_ready: bool = True
+        # is_ready signifie que le moteur a terminé son démarrage broker.
+        # La validation du stockage est suivie séparément.
+        self.is_ready: bool = False
+        self._storage_ready: bool = False
+        SystemReadiness.set_engine_ready(False, "Engine non démarré")
+        SystemReadiness.set_broker_ready(False, "Broker non connecté")
         self._check_sqlite_readiness()
 
         logging.info(
@@ -203,8 +233,9 @@ class Engine:
                 is_ok = False
                 reason = f"Exception d'accès SQLite au démarrage: {e}"
 
+        self._storage_ready = bool(is_ok)
+        self.is_ready = False
         if not is_ok:
-            self.is_ready = False
             SystemReadiness.set_storage_ready(False, reason)
             SystemReadiness.set_engine_ready(False, f"Engine verrouillé par défaut stockage ({reason})")
             if hasattr(self, "kill_switch") and self.kill_switch:
@@ -213,31 +244,76 @@ class Engine:
                 setattr(self.connector, "_has_indeterminate_primary_order", True)
             logging.critical(f"[Engine] {reason} -> Fail-Closed activé.")
         else:
-            SystemReadiness.set_storage_ready(True, "OK")
-            SystemReadiness.set_engine_ready(True, "OK")
+            SystemReadiness.set_storage_ready(True, "SQLite integrity_check OK")
+            SystemReadiness.set_engine_ready(False, "Stockage validé; démarrage Engine requis")
 
     def start(self):
-        if not getattr(self, "is_ready", True):
-            raise RuntimeError("Fail-Closed: Engine refuses to start because storage or engine is not ready")
+        if not getattr(self, "_storage_ready", False):
+            raise RuntimeError("Fail-Closed: Engine refuses to start because storage is not ready")
+
+        SystemReadiness.set_engine_ready(False, "Connexion et validation du compte broker en cours")
+        SystemReadiness.set_broker_ready(False, "Connexion broker en cours")
+        self.is_ready = False
+        invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
+        if callable(invalidate_snapshot):
+            invalidate_snapshot()
 
         # Démarrage du service d'alertes Telegram
         if self.notifier and hasattr(self.notifier, "start"):
             self.notifier.start()
 
         # 1. Initialize MT5 in the MAIN thread (prevents deadlock)
-        if not self.connector.connect():
+        try:
+            broker_connected = self.connector.connect()
+        except Exception as connect_error:
+            broker_connected = False
+            logging.error(f"[Engine] Connexion broker refusée/échouée: {type(connect_error).__name__}")
+        if not broker_connected:
+            SystemReadiness.set_broker_ready(False, "Échec ou refus de connexion initiale")
+            SystemReadiness.set_engine_ready(False, "Démarrage refusé: broker indisponible ou non autorisé")
             logging.error("[Engine] Échec de connexion au broker (Main Thread).")
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
                         "MT5_DISCONNECT",
                         reason="Engine failed to connect to broker during startup (Main Thread)",
-                        details="Initial connection attempt in Engine.start() failed"
+                        details="Initial connection attempt failed or was refused by safety policy"
                     )
                 except Exception as notif_err:
-                    logging.error(f"[Engine] Erreur notification MT5_DISCONNECT: {notif_err}")
-            return
-            
+                    logging.error(f"[Engine] Erreur dispatch MT5_DISCONNECT: {notif_err}")
+            return False
+
+        # Une connexion transport seule ne suffit pas : l'identité/état du compte
+        # doit être récupéré avant de déclarer le broker opérationnel.
+        try:
+            state_updated = self.state_manager.update_state()
+        except Exception as exc:
+            state_updated = False
+            logging.error(f"[Engine] Échec de lecture initiale du compte broker: {exc}")
+
+        expected_login, _password, expected_server = Config.get_broker_credentials()
+        account_context_valid = validate_demo_account_context(
+            self.state_manager.account, expected_login, expected_server
+        )
+        state_fresh = self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+        if not state_updated or not state_fresh or not account_context_valid:
+            self.is_ready = False
+            reason = (
+                "Compte broker absent/non actualisé"
+                if not state_updated
+                else "Compte refusé: certification démo ou identité login/serveur non conforme"
+            )
+            SystemReadiness.set_broker_ready(False, reason)
+            SystemReadiness.set_engine_ready(False, f"Démarrage refusé: {reason}")
+            try:
+                self.connector.disconnect()
+            except Exception as disconnect_error:
+                logging.error(f"[Engine] Erreur déconnexion après échec readiness: {disconnect_error}")
+            return False
+
+        self.is_ready = True
+        SystemReadiness.set_broker_ready(True, "Connecteur connecté et compte récupéré")
+        SystemReadiness.set_engine_ready(True, "Engine démarré; stockage validé")
         self.running = True
         self._thread = threading.Thread(target=self._run_async_loop_thread, daemon=True)
         self._thread.start()
@@ -246,6 +322,7 @@ class Engine:
         self.ml_trainer.start_auto_retrain(self.connector, self.symbols)
 
         logging.info("[Engine] ✅ Démarré avec succès en mode Asyncio.")
+        return True
 
     def update_trading_mode(
         self,
@@ -331,27 +408,42 @@ class Engine:
         return self.symbols
 
     def _run_async_loop_thread(self):
-
-        """Démarre la boucle d'événements asyncio dans le thread dédié avec capture des exceptions fatales."""
+        """Démarre la boucle asyncio avec invalidation fail-closed sur échec de connexion."""
         try:
             if not self.connector.connect():
                 logging.error("[Engine] Échec de connexion au broker dans le thread dédié.")
                 self.running = False
+                self.is_ready = False
+                SystemReadiness.set_engine_ready(False, "Reconnexion du thread refusée")
+                SystemReadiness.set_broker_ready(False, "Reconnexion du thread refusée")
+                invalidate_snapshot = getattr(
+                    getattr(self, "state_manager", None), "invalidate_snapshot", None
+                )
+                if callable(invalidate_snapshot):
+                    invalidate_snapshot()
                 if self.notifier:
                     try:
                         self.notifier.notify_critical_event(
                             "MT5_DISCONNECT",
                             reason="Broker connection lost or account unavailable",
-                            details=f"Connector.connected={getattr(self.connector, 'connected', False)}, Account={self.state_manager.account is not None}"
+                            details=f"Connector.connected={getattr(self.connector, 'connected', False)}, Account={getattr(self.state_manager, 'account', None) is not None}"
                         )
                     except Exception as notif_err:
                         logging.error(f"[Engine] Erreur dispatch MT5_DISCONNECT: {notif_err}")
                 return
-                
+
             asyncio.run(self._async_run_loop())
         except Exception as e:
             logging.critical(f"[Engine] 💥 Crash fatal dans le thread du moteur : {e}", exc_info=True)
             self.running = False
+            self.is_ready = False
+            SystemReadiness.set_engine_ready(False, "Crash fatal du thread Engine")
+            SystemReadiness.set_broker_ready(False, "Readiness invalidée après crash Engine")
+            invalidate_snapshot = getattr(
+                getattr(self, "state_manager", None), "invalidate_snapshot", None
+            )
+            if callable(invalidate_snapshot):
+                invalidate_snapshot()
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
@@ -364,10 +456,16 @@ class Engine:
 
     def stop(self):
         self.running = False
+        self.is_ready = False
+        SystemReadiness.set_engine_ready(False, "Engine arrêté")
+        SystemReadiness.set_broker_ready(False, "Broker déconnecté")
         self.news_filter.stop()
         self.ml_trainer.stop()
         if self._thread:
             self._thread.join(timeout=5)
+        invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
+        if callable(invalidate_snapshot):
+            invalidate_snapshot()
         self.connector.disconnect()
         if self.notifier and hasattr(self.notifier, "stop"):
             self.notifier.stop()
@@ -387,6 +485,9 @@ class Engine:
             self._known_position_tickets.add(p.ticket)
 
         while self.running:
+            if getattr(self, "_broker_transitioning", False):
+                await asyncio.sleep(0.1)
+                continue
             if self.kill_switch.is_triggered:
                 await asyncio.sleep(1)
                 continue
@@ -394,22 +495,32 @@ class Engine:
             start_time = time.time()
 
             # Mise à jour de l'état du compte et des positions (offload MT5 → timeout 4s anti-freeze)
+            state_updated = False
             try:
-                await asyncio.wait_for(asyncio.to_thread(self.state_manager.update_state), timeout=4.0)
+                state_updated = await asyncio.wait_for(
+                    asyncio.to_thread(self.state_manager.update_state), timeout=4.0
+                )
             except asyncio.TimeoutError:
                 logging.warning("[Engine] ⏱️ Timeout (4s) sur update_state — état du compte inchangé ce cycle.")
             except Exception as e:
                 logging.error(f"[Engine] Erreur update_state: {e}")
 
-            # Réconciliation des ordres orphelins / fantômes (suite à un timeout MT5)
-            try:
-                await self._reconcile_orphan_orders()
-            except Exception as e:
-                logging.error(f"[Engine] Erreur réconciliation ordres orphelins: {e}")
-
             # Surveillance de connectivité Broker / Compte avec latch anti-spam
-            is_connected = bool(getattr(self.connector, "connected", False) and (self.state_manager.account is not None))
+            expected_login, _password, expected_server = Config.get_broker_credentials()
+            account_context_valid = validate_demo_account_context(
+                self.state_manager.account, expected_login, expected_server
+            )
+            state_fresh = self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+            is_connected = bool(
+                getattr(self.connector, "connected", False)
+                and account_context_valid
+                and state_updated
+                and state_fresh
+            )
             if not is_connected:
+                self.is_ready = False
+                SystemReadiness.set_broker_ready(False, "Connectivité ou état du compte broker indisponible")
+                SystemReadiness.set_engine_ready(False, "Engine suspendu: compte broker non opérationnel")
                 if not self._broker_disconnected_latched:
                     self._broker_disconnected_latched = True
                     logging.error("[Engine] 🚨 Perte de connexion au courtier MT5 / Compte indisponible !")
@@ -425,9 +536,21 @@ class Engine:
                 await asyncio.sleep(5)
                 continue
             else:
+                self.is_ready = bool(self._storage_ready)
+                SystemReadiness.set_broker_ready(True, "Connecteur connecté et état du compte disponible")
+                SystemReadiness.set_engine_ready(
+                    self.is_ready,
+                    "Engine actif" if self.is_ready else "Stockage non validé"
+                )
                 if self._broker_disconnected_latched:
                     logging.info("[Engine] 🟢 Connexion au courtier MT5 rétablie avec succès.")
                     self._broker_disconnected_latched = False
+
+            # Réconciliation uniquement après validation de la connectivité, de l'identité démo et de la fraîcheur.
+            try:
+                await self._reconcile_orphan_orders()
+            except Exception as e:
+                logging.error(f"[Engine] Erreur réconciliation ordres orphelins: {e}")
 
             # Vérifications de sécurité (Circuit Breaker)
             self.circuit_breaker.check()
@@ -486,6 +609,8 @@ class Engine:
 
     async def _process_symbol_async(self, symbol: str):
         """Traite un symbole de manière asynchrone : données → signal → ML → sizing → exécution."""
+        if getattr(self.state_manager, "is_paused", False) is True:
+            return
         # 1. Récupérer les données OHLCV primaire (LTF) — timeout 5s strict
         try:
             df = await asyncio.wait_for(
@@ -1235,6 +1360,67 @@ class Engine:
                 logging.error(f"[Engine] Erreur Trailing Stop Worker: {e}")
             await asyncio.sleep(2.0)
 
+    def pause_trading(self, wait_timeout: float = 5.0) -> None:
+        """Bloque immédiatement les nouveaux dispatchs puis attend l'éventuel appel broker déjà engagé."""
+        self.state_manager.pause()
+        if not self._order_dispatch_lock.acquire(timeout=wait_timeout):
+            raise TimeoutError(
+                "Pause demandée et appliquée; un appel broker déjà engagé n'est pas encore terminé. "
+                "Aucun nouveau dispatch ne sera autorisé."
+            )
+        self._order_dispatch_lock.release()
+
+    def activate_kill_switch(self, reason: str = "MANUAL_TRIGGER_API") -> None:
+        """Bloque immédiatement les dispatchs suivants puis active le Kill Switch sous verrou."""
+        self._kill_switch_requested = True
+        with self._order_dispatch_lock:
+            self.kill_switch.activate(reason)
+
+    def reset_kill_switch(self, confirm_token: Optional[str] = None):
+        """Réarme le Kill Switch sous le même verrou et libère ensuite le latch de demande."""
+        with self._order_dispatch_lock:
+            result = self.kill_switch.reset(confirm_token=confirm_token)
+            if result is not False:
+                self._kill_switch_requested = False
+            return result
+
+    def _execute_order_with_pause_gate(self, payload: Dict[str, Any]):
+        """Dernier contrôle fail-closed, atomique avec pause/Kill Switch, juste avant le broker."""
+        with self._order_dispatch_lock:
+            if getattr(Config, "DEMO_TRADING_ENABLED", False) is not True:
+                logging.warning("[Engine] Dispatch broker refusé: DEMO_TRADING_ENABLED n'est pas explicitement activé.")
+                execution_metrics.record_pretrade_rejection("DEMO_TRADING_DISABLED")
+                return None
+            if (
+                getattr(self.state_manager, "is_paused", False) is True
+                or self.is_ready is not True
+                or self._storage_ready is not True
+                or self._kill_switch_requested is True
+                or getattr(self.kill_switch, "is_triggered", False) is True
+                or getattr(self, "_broker_transitioning", False) is True
+                or getattr(self.connector, "connected", False) is not True
+                or not self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+            ):
+                logging.warning("[Engine] Dispatch broker annulé au dernier contrôle: état non opérationnel ou pause.")
+                execution_metrics.record_pretrade_rejection("BROKER_NOT_OPERATIONAL")
+                return None
+
+            expected_login, _password, expected_server = Config.get_broker_credentials()
+            if not validate_demo_account_context(self.state_manager.account, expected_login, expected_server):
+                logging.error("[Engine] Dispatch broker annulé: identité démo non conforme au dernier contrôle.")
+                execution_metrics.record_pretrade_rejection("BROKER_IDENTITY_MISMATCH")
+                return None
+
+            return self.connector.execute_order(
+                payload["symbol"],
+                payload["direction"],
+                payload["volume"],
+                payload["sl_price"],
+                payload["tp_price"],
+                payload.get("magic", 0),
+                payload.get("order_comment", ""),
+            )
+
     async def _order_routing_worker(self):
         """
         Worker asynchrone (Hummingbot-style).
@@ -1245,22 +1431,32 @@ class Engine:
             try:
                 # Attend un ordre de la queue
                 payload = await self.order_queue.get()
+                if (
+                    getattr(self.state_manager, "is_paused", False) is True
+                    or self.is_ready is not True
+                    or getattr(self, "_storage_ready", False) is not True
+                    or getattr(getattr(self, "kill_switch", None), "is_triggered", False) is True
+                    or getattr(self, "_broker_transitioning", False) is True
+                    or getattr(self.connector, "connected", False) is not True
+                    or not self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+                ):
+                    logging.warning("[Engine] Ordre en file abandonné: readiness broker absente, périmée ou en transition.")
+                    execution_metrics.record_pretrade_rejection("BROKER_NOT_OPERATIONAL")
+                    self.order_queue.task_done()
+                    continue
+                expected_login, _password, expected_server = Config.get_broker_credentials()
+                if not validate_demo_account_context(self.state_manager.account, expected_login, expected_server):
+                    logging.error("[Engine] Ordre en file abandonné: identité du compte démo non conforme.")
+                    execution_metrics.record_pretrade_rejection("BROKER_IDENTITY_MISMATCH")
+                    self.order_queue.task_done()
+                    continue
                 execution_metrics.record_order_attempt()
                 _t_start = time.perf_counter()
                 
                 # Exécution (offload au ThreadPool pour ne pas bloquer ce worker si MT5 est lent) — timeout 4s strict
                 try:
                     result = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            self.connector.execute_order,
-                            payload['symbol'],
-                            payload['direction'],
-                            payload['volume'],
-                            payload['sl_price'],
-                            payload['tp_price'],
-                            payload.get('magic', 0),
-                            payload.get('order_comment', '')
-                        ),
+                        asyncio.to_thread(self._execute_order_with_pause_gate, payload),
                         timeout=4.0
                     )
                 except asyncio.TimeoutError:

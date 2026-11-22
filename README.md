@@ -20,15 +20,17 @@ Si vous souhaitez développer ou faire tourner le bot directement sur votre mach
    pip install -r requirements.txt
    ```
 2. **Configurer l'environnement :**
-   Copiez le fichier `.env.example` vers `.env` et remplissez vos informations (API Key, Identifiants Broker).
+   Créez un fichier `.env` local (non versionné) en suivant le [runbook de préparation démo](docs/DEMO_DEPLOYMENT_RUNBOOK.md). Conservez `DEMO_TRADING_ENABLED=false` tant que les contrôles et autorisations de mise en service ne sont pas terminés.
 3. **Lancer le backtester (Recommandé avant tout trading en direct) :**
    ```bash
    python run_backtest.py --symbol EURUSD --bars 5000
    ```
-4. **Lancer le Bot en direct :**
+4. **Lancer le Bot en mode préparation :**
    ```bash
    python main.py
    ```
+
+   **Sécurité :** la soumission d'ordres broker est désactivée par défaut. Le paramètre `DEMO_TRADING_ENABLED=true` ne doit être activé qu'après certification du compte DEMO et autorisation explicite d'essai. Aucun usage réel n'est couvert par ce guide.
 
 ---
 

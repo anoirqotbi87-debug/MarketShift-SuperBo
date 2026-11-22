@@ -1,9 +1,19 @@
 import pytest
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 from api.server import app
-from core.interfaces import PositionInfo, OrderType
+from core.interfaces import PositionInfo, OrderType, SystemReadiness, AccountInfo
+
+
+@pytest.fixture(autouse=True)
+def readiness_prerequisites():
+    SystemReadiness.set_storage_ready(True, "Test prerequisite")
+    SystemReadiness.set_engine_ready(True, "Test prerequisite")
+    SystemReadiness.set_broker_ready(True, "Test prerequisite")
+    with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "Broker-Demo")):
+        yield
+    SystemReadiness.reset()
 
 
 @pytest.fixture
@@ -22,6 +32,12 @@ def mock_engine_fixture():
         profit=10.0,
         time=1700000000,
         magic=12345
+    )
+    mock_engine.is_ready = True
+    mock_engine.connector.connected = True
+    mock_engine.state_manager.account = AccountInfo(
+        login=123456, balance=10000.0, equity=10000.0, free_margin=9000.0,
+        margin_level=500.0, currency="USD", server="Broker-Demo", trade_mode=0
     )
     mock_engine.state_manager.positions = [mock_pos]
     mock_engine.connector.close_position.return_value = True
