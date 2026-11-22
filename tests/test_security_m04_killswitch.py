@@ -2,7 +2,7 @@ import pytest
 import time
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 from api.server import app
 from core.interfaces import SystemReadiness
 
@@ -11,7 +11,8 @@ def readiness_prerequisites():
     SystemReadiness.set_storage_ready(True, "Test prerequisite")
     SystemReadiness.set_engine_ready(True, "Test prerequisite")
     SystemReadiness.set_broker_ready(True, "Test prerequisite")
-    yield
+    with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "Broker-Demo")):
+        yield
     SystemReadiness.reset()
 
 @pytest.fixture
@@ -23,6 +24,18 @@ def test_kill_switch_reset_without_token_rejected_403(client):
         headers = {'X-API-Key': 'test_key_m04'}
         with patch('api.server._engine') as mock_engine:
             mock_engine.kill_switch.is_triggered = True
+            mock_engine.is_ready = True
+            mock_engine.connector.connected = True
+            mock_engine.state_manager.account = __import__('core.interfaces', fromlist=['AccountInfo']).AccountInfo(
+                login=123456, balance=1000.0, equity=1000.0, free_margin=900.0,
+                margin_level=500.0, currency='USD', server='Broker-Demo', trade_mode=0
+            )
+            mock_engine.is_ready = True
+            mock_engine.connector.connected = True
+            mock_engine.state_manager.account = __import__('core.interfaces', fromlist=['AccountInfo']).AccountInfo(
+                login=123456, balance=1000.0, equity=1000.0, free_margin=900.0,
+                margin_level=500.0, currency='USD', server='Broker-Demo', trade_mode=0
+            )
             mock_engine.kill_switch.reset.side_effect = PermissionError('Confirmation invalide : le token RESET_KILL_SWITCH est requis.')
 
             res = client.post(
