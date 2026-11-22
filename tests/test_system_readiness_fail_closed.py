@@ -231,3 +231,25 @@ def test_api_operational_gate_rejects_uncertified_account_even_when_readiness_is
                 )
                 assert response.status_code == 503
                 mock_engine.connector.execute_order.assert_not_called()
+
+def test_api_trade_rejected_while_bot_is_paused_even_if_readiness_is_valid(client):
+    _mark_ready()
+    with patch.object(Config, "API_SECRET_KEY", "readiness-test-key"):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "Broker-Demo")):
+            with patch("api.server._engine") as mock_engine:
+                mock_engine.is_ready = True
+                mock_engine.connector.connected = True
+                mock_engine.state_manager.account = type("Account", (), {
+                    "login": 123456,
+                    "server": "Broker-Demo",
+                    "is_certified_demo": True,
+                })()
+                mock_engine.state_manager.is_fresh.return_value = True
+                mock_engine.state_manager.is_paused = True
+                response = client.post(
+                    "/trade",
+                    json={"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "sl_price": 1.05},
+                    headers={"X-API-Key": "readiness-test-key"},
+                )
+                assert response.status_code == 403
+                mock_engine.connector.execute_order.assert_not_called()
