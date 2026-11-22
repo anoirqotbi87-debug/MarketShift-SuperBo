@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from infrastructure.config import Config, AppConfig
 from api.server import app
-from core.interfaces import SystemReadiness
+from core.interfaces import SystemReadiness, AccountInfo
 
 @pytest.fixture(autouse=True)
 def readiness_prerequisites():
@@ -19,23 +19,21 @@ def readiness_prerequisites():
 def client():
     return TestClient(app)
 
+def _make_operational(mock_engine):
+    mock_engine.is_ready = True
+    mock_engine.connector.connected = True
+    mock_engine.state_manager.account = AccountInfo(
+        login=123456, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="Broker-Demo", trade_mode=0
+    )
+
+
 def test_kill_switch_reset_without_token_rejected_403(client):
     with patch.object(Config, 'API_SECRET_KEY', 'test_key_m04'):
         headers = {'X-API-Key': 'test_key_m04'}
         with patch('api.server._engine') as mock_engine:
+            _make_operational(mock_engine)
             mock_engine.kill_switch.is_triggered = True
-            mock_engine.is_ready = True
-            mock_engine.connector.connected = True
-            mock_engine.state_manager.account = __import__('core.interfaces', fromlist=['AccountInfo']).AccountInfo(
-                login=123456, balance=1000.0, equity=1000.0, free_margin=900.0,
-                margin_level=500.0, currency='USD', server='Broker-Demo', trade_mode=0
-            )
-            mock_engine.is_ready = True
-            mock_engine.connector.connected = True
-            mock_engine.state_manager.account = __import__('core.interfaces', fromlist=['AccountInfo']).AccountInfo(
-                login=123456, balance=1000.0, equity=1000.0, free_margin=900.0,
-                margin_level=500.0, currency='USD', server='Broker-Demo', trade_mode=0
-            )
             mock_engine.kill_switch.reset.side_effect = PermissionError('Confirmation invalide : le token RESET_KILL_SWITCH est requis.')
 
             res = client.post(
@@ -46,10 +44,12 @@ def test_kill_switch_reset_without_token_rejected_403(client):
             assert res.status_code == 403
             assert 'RESET_KILL_SWITCH' in res.json().get('detail', '')
 
+
 def test_kill_switch_reset_during_cooldown_rejected_403(client):
     with patch.object(Config, 'API_SECRET_KEY', 'test_key_m04'):
         headers = {'X-API-Key': 'test_key_m04'}
         with patch('api.server._engine') as mock_engine:
+            _make_operational(mock_engine)
             mock_engine.kill_switch.is_triggered = True
             mock_engine.kill_switch.reset.side_effect = PermissionError('Delai de securite actif : rearmement impossible avant 45s.')
 
@@ -61,10 +61,12 @@ def test_kill_switch_reset_during_cooldown_rejected_403(client):
             assert res.status_code == 403
             assert 'securite actif' in res.json().get('detail', '')
 
+
 def test_kill_switch_reset_success_with_token_and_cooldown_elapsed(client):
     with patch.object(Config, 'API_SECRET_KEY', 'test_key_m04'):
         headers = {'X-API-Key': 'test_key_m04'}
         with patch('api.server._engine') as mock_engine:
+            _make_operational(mock_engine)
             mock_engine.kill_switch.is_triggered = True
             mock_engine.kill_switch.reset.return_value = True
 
@@ -76,6 +78,7 @@ def test_kill_switch_reset_success_with_token_and_cooldown_elapsed(client):
             assert res.status_code == 200
             assert "Kill Switch" in res.json().get("message", "")
             mock_engine.kill_switch.reset.assert_called_once_with(confirm_token="RESET_KILL_SWITCH")
+
 
 def test_kill_switch_class_direct_reset_logic():
     from agents.kill_switch import KillSwitch
