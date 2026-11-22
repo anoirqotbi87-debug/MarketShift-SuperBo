@@ -1348,8 +1348,21 @@ class Engine:
             try:
                 # Attend un ordre de la queue
                 payload = await self.order_queue.get()
-                if getattr(self.state_manager, "is_paused", False):
-                    logging.warning("[Engine] Ordre en file abandonné: bot en pause.")
+                if (
+                    getattr(self.state_manager, "is_paused", False) is True
+                    or self.is_ready is not True
+                    or getattr(self, "_broker_transitioning", False) is True
+                    or getattr(self.connector, "connected", False) is not True
+                    or not self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+                ):
+                    logging.warning("[Engine] Ordre en file abandonné: readiness broker absente, périmée ou en transition.")
+                    execution_metrics.record_pretrade_rejection("BROKER_NOT_OPERATIONAL")
+                    self.order_queue.task_done()
+                    continue
+                expected_login, _password, expected_server = Config.get_broker_credentials()
+                if not validate_demo_account_context(self.state_manager.account, expected_login, expected_server):
+                    logging.error("[Engine] Ordre en file abandonné: identité du compte démo non conforme.")
+                    execution_metrics.record_pretrade_rejection("BROKER_IDENTITY_MISMATCH")
                     self.order_queue.task_done()
                     continue
                 execution_metrics.record_order_attempt()
