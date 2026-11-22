@@ -28,7 +28,7 @@ from fastapi.security.api_key import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
-from infrastructure.config import Config, AppConfig
+from infrastructure.config import Config
 from application.engine import Engine
 from core.interfaces import OrderType, Signal, SystemReadiness
 from infrastructure.database import SessionLocal, get_db
@@ -1119,7 +1119,9 @@ def _persist_idempotency_record(idem_key: str, status: str, payload: Optional[Di
             for field in ("symbol", "direction", "volume", "sl_price", "tp_price", "magic", "order_comment", "pre_snapshot_ok"):
                 if field in payload:
                     setattr(row, field, payload[field])
-            if "pre_existing_tickets" in payload:
+            if "pre_existing_tickets" in extra:
+                row.pre_existing_tickets = json.dumps(extra["pre_existing_tickets"] or [], ensure_ascii=False)
+            elif "pre_existing_tickets" in payload:
                 row.pre_existing_tickets = json.dumps(payload["pre_existing_tickets"] or [], ensure_ascii=False)
             if "ticket" in extra:
                 row.ticket = extra["ticket"]
