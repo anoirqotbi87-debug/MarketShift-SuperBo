@@ -125,3 +125,32 @@ def test_engine_start_fails_closed_when_account_state_is_unavailable():
     assert engine.is_ready is False
     engine.connector.disconnect.assert_called_once()
     assert SystemReadiness.is_ready() is False
+
+def test_trade_rejected_when_connector_flag_is_stale_or_disconnected(client):
+    _mark_ready()
+    with patch.object(Config, "API_SECRET_KEY", "readiness-test-key"):
+        with patch("api.server._engine") as mock_engine:
+            mock_engine.is_ready = True
+            mock_engine.connector.connected = False
+            response = client.post(
+                "/trade",
+                json={"symbol": "EURUSD", "direction": "BUY", "volume": 0.01, "sl_price": 1.05},
+                headers={"X-API-Key": "readiness-test-key"},
+            )
+            assert response.status_code == 503
+            mock_engine.connector.execute_order.assert_not_called()
+
+
+def test_kill_switch_reset_rejected_if_broker_is_disconnected(client):
+    _mark_ready()
+    with patch.object(Config, "API_SECRET_KEY", "readiness-test-key"):
+        with patch("api.server._engine") as mock_engine:
+            mock_engine.is_ready = True
+            mock_engine.connector.connected = False
+            response = client.post(
+                "/control",
+                json={"action": "reset_kill", "confirm_token": "RESET_KILL_SWITCH"},
+                headers={"X-API-Key": "readiness-test-key"},
+            )
+            assert response.status_code == 503
+            mock_engine.kill_switch.reset.assert_not_called()
