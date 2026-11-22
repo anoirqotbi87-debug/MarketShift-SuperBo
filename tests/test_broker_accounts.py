@@ -269,6 +269,17 @@ def test_connect_persists_encrypted(engine):
     assert all("password" not in a for a in accs)
 
 
+def test_connect_rejects_ambiguous_account_type(engine):
+    result = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO-LIKE")
+        )
+    )
+    assert result["success"] is False
+    assert "Type de compte invalide" in result["error"]
+    assert _run(list_broker_accounts()) == []
+
+
 def test_connect_refuses_to_modify_active_account(engine):
     _run(
         connect_broker_account(
