@@ -389,6 +389,7 @@ class TestRapidConcurrentOrdersStress:
 
     @pytest.mark.asyncio
     async def test_rapid_ingestion_50_orders(self, monkeypatch):
+        monkeypatch.setattr(Config, "DEMO_TRADING_ENABLED", True)
         from application.engine import Engine
 
         mock_connector = StressBrokerConnector(connected=True)
