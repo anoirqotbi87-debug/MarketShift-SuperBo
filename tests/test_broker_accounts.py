@@ -104,6 +104,8 @@ class FakeEngine:
         self.connector = None
         self.state_manager = FakeStateManager()
         self.kill_switch = FakeKillSwitch()
+        self._storage_ready = True
+        self.is_ready = True
 
 
 @pytest.fixture(autouse=True)
