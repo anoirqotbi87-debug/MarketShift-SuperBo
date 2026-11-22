@@ -355,3 +355,17 @@ async def _sim_success(server_name: str, login: int, password: str) -> dict:
 
 async def _sim_failure(server_name: str, login: int, password: str) -> dict:
     return {"success": False, "error": "auth refused"}
+
+def test_switch_active_refuses_while_engine_is_running(engine):
+    server._broker_test_connection = _sim_success
+    account = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
+        )
+    )
+    engine.running = True
+
+    with pytest.raises(Exception):
+        _run(switch_active_broker(BrokerSwitchRequest(account_id=account["account"]["id"])))
+
+    assert engine.connector is None
