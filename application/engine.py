@@ -208,8 +208,9 @@ class Engine:
                 is_ok = False
                 reason = f"Exception d'accès SQLite au démarrage: {e}"
 
+        self._storage_ready = bool(is_ok)
+        self.is_ready = False
         if not is_ok:
-            self.is_ready = False
             SystemReadiness.set_storage_ready(False, reason)
             SystemReadiness.set_engine_ready(False, f"Engine verrouillé par défaut stockage ({reason})")
             if hasattr(self, "kill_switch") and self.kill_switch:
