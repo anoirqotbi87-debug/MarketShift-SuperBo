@@ -48,12 +48,6 @@ class ServerReadiness:
     """Superviseur d'état et d'éligibilité pour les endpoints API (Palier A - Réserve 2)."""
 
     @classmethod
-    def set_ready(cls) -> None:
-        SystemReadiness.set_storage_ready(True, "Prêt")
-        SystemReadiness.set_engine_ready(True, "Prêt")
-        SystemReadiness.set_broker_ready(True, "Prêt")
-
-    @classmethod
     def is_ready(cls) -> bool:
         return SystemReadiness.is_ready()
 
