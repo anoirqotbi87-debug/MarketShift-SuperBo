@@ -852,18 +852,23 @@ class TestEngineLifecycleAndWiring:
         assert engine.notifier == custom_notifier
         assert engine.kill_switch.notifier == custom_notifier
 
-    def test_engine_start_and_stop_controls_notifier_lifecycle(self):
+    def test_engine_start_and_stop_controls_notifier_lifecycle(self, tmp_path):
         """Vérifie que Engine.start() et Engine.stop() déclenchent start() et stop() sur le notificateur."""
+        import sqlite3
         from application.engine import Engine
 
         mock_connector = MockBrokerConnector(connected=True)
         mock_notifier = MockTelegramNotifier(enabled=True)
+        test_db = tmp_path / "engine_lifecycle.db"
+        with sqlite3.connect(test_db):
+            pass
 
-        engine = Engine(connector=mock_connector, notifier=mock_notifier)
+        with patch.object(Config, "SQLITE_DB_PATH", str(test_db), create=True):
+            engine = Engine(connector=mock_connector, notifier=mock_notifier)
 
-        with patch.object(engine, "_run_async_loop_thread"):
-            engine.start()
-            assert mock_notifier.started is True
+            with patch.object(engine, "_run_async_loop_thread"):
+                engine.start()
+                assert mock_notifier.started is True
 
-            engine.stop()
-            assert mock_notifier.stopped is True
+                engine.stop()
+                assert mock_notifier.stopped is True
