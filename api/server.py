@@ -60,7 +60,7 @@ def _engine_is_operational() -> bool:
     """Vérifie readiness déclarée ET connectivité/compte courants au point d'entrée API."""
     if not _engine or not ServerReadiness.is_ready():
         return False
-    if not getattr(_engine, "is_ready", False) or getattr(_engine, "_broker_transitioning", False):
+    if not getattr(_engine, "is_ready", False) or getattr(_engine, "_broker_transitioning", False) is True:
         return False
     connector = getattr(_engine, "connector", None)
     state_manager = getattr(_engine, "state_manager", None)
