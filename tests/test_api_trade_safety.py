@@ -2,7 +2,7 @@ import pytest
 import pandas as pd
 from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 from api.server import app
 from core.interfaces import OrderType, AccountInfo, SystemReadiness
 
@@ -12,7 +12,7 @@ def readiness_prerequisites():
     SystemReadiness.set_storage_ready(True, "Test prerequisite")
     SystemReadiness.set_engine_ready(True, "Test prerequisite")
     SystemReadiness.set_broker_ready(True, "Test prerequisite")
-    with patch.object(Config, "get_broker_credentials", return_value=(123, "test-password-not-used", "DemoServer")):
+    with patch.object(AppConfig, "get_broker_credentials", return_value=(123, "test-password-not-used", "DemoServer")):
         yield
     SystemReadiness.reset()
 
@@ -149,7 +149,8 @@ def test_trade_with_sl_pips_computes_prices_and_logs_audit(client):
                 free_margin=9000.0,
                 margin_level=500.0,
                 currency="USD",
-                server="DemoServer"
+                server="DemoServer",
+            trade_mode=0
             )
             mock_engine.state_manager.positions = []
             mock_engine.connector.get_symbol_info.return_value = make_symbol_info(spread=8)
@@ -194,7 +195,8 @@ def test_trade_excessive_risk_rejected_on_standard_account(client):
                 free_margin=900.0,
                 margin_level=500.0,
                 currency="USD",
-                server="DemoServer"
+                server="DemoServer",
+            trade_mode=0
             )
             mock_engine.state_manager.positions = []
             mock_engine.connector.get_symbol_info.return_value = make_symbol_info()
@@ -233,7 +235,8 @@ def test_trade_micro_account_tolerates_micro_lot(client):
                 free_margin=8.0,
                 margin_level=300.0,
                 currency="USD",
-                server="DemoServer"
+                server="DemoServer",
+            trade_mode=0
             )
             mock_engine.state_manager.positions = []
             mock_engine.connector.get_symbol_info.return_value = make_symbol_info()
@@ -271,7 +274,8 @@ def test_trade_micro_account_blocks_excessive_risk(client):
                 free_margin=8.0,
                 margin_level=300.0,
                 currency="USD",
-                server="DemoServer"
+                server="DemoServer",
+            trade_mode=0
             )
             mock_engine.state_manager.positions = []
             mock_engine.connector.get_symbol_info.return_value = make_symbol_info()
@@ -309,7 +313,8 @@ def test_trade_fail_closed_when_risk_cannot_be_calculated(client):
                 free_margin=90.0,
                 margin_level=300.0,
                 currency="USD",
-                server="DemoServer"
+                server="DemoServer",
+            trade_mode=0
             )
             # Cas 1 : Symbole introuvable -> Doit refuser l'ordre (Fail-Closed)
             mock_engine.connector.get_symbol_info.return_value = None
