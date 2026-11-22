@@ -2978,7 +2978,6 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
         target = MT5Connector(acc_login, password, acc_server, enforce_demo_only=True)
         login_cfg = 0
         try:
-            from infrastructure.config import Config
             login_cfg = int(Config.XM_LOGIN) if Config.XM_LOGIN else 0
         except Exception:
             pass
