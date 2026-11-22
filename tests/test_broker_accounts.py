@@ -426,6 +426,59 @@ def test_switch_probe_exception_keeps_persisted_account_and_runtime_unchanged(en
     assert len(active) == 1 and active[0]["login"] == 111
 
 
+def test_switch_commit_failure_rolls_back_runtime_and_keeps_previous_selection(engine, monkeypatch):
+    server._broker_test_connection = _sim_success
+    first = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="OldServer", login=111, password="old", broker_name="Old", account_type="DEMO")
+        )
+    )
+    _set_active_account(111)
+    target = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="FakeDemoServer", login=222, password="target", broker_name="Target", account_type="DEMO")
+        )
+    )
+    from infrastructure.config import AppConfig
+    monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (222, "target", "FakeDemoServer"))
+    previous_router = object()
+    engine.connector = previous_router
+    engine.state_manager.connector = previous_router
+    engine.kill_switch.connector = previous_router
+
+    real_session_factory = server.SessionLocal
+    calls = {"count": 0}
+
+    class CommitFailingSession:
+        def __init__(self, session):
+            self._session = session
+
+        def __getattr__(self, name):
+            return getattr(self._session, name)
+
+        def commit(self):
+            raise RuntimeError("simulated active-account commit failure")
+
+    def session_factory():
+        calls["count"] += 1
+        session = real_session_factory()
+        return CommitFailingSession(session) if calls["count"] == 2 else session
+
+    monkeypatch.setattr(server, "SessionLocal", session_factory)
+    result = _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
+
+    assert result["success"] is False
+    assert engine.connector is previous_router
+    assert engine.state_manager.connector is previous_router
+    assert engine.kill_switch.connector is previous_router
+    assert engine.state_manager.invalidated is True
+    assert engine.is_ready is False
+    assert engine._broker_transitioning is False
+    assert FakeRouter.instances[-1].disconnected is True
+    active = [a for a in _run(list_broker_accounts()) if a["is_active"]]
+    assert len(active) == 1 and active[0]["login"] == 111
+
+
 def test_switch_persists_target_only_after_validated_demo_snapshot(engine, monkeypatch):
     server._broker_test_connection = _sim_success
     first = _run(
