@@ -2855,10 +2855,8 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
             acc.broker_name = req.broker_name
             acc.account_type = account_type
 
-        # Premier compte => actif
-        active_count = db.query(BrokerAccount).filter(BrokerAccount.is_active == True).count()
-        if active_count == 0:
-            acc.is_active = True
+        # Enregistrement ≠ activation: seul switch_active_broker peut sélectionner un compte validé.
+        acc.is_active = False
 
         db.add(acc)
         db.commit()
