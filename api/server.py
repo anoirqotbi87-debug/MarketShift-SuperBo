@@ -1868,7 +1868,7 @@ class CloseRequest(BaseModel):
 def close_trade(req: CloseRequest, api_key: str = Depends(verify_api_key)):
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
-    if not ServerReadiness.is_ready() or not getattr(_engine, "is_ready", False):
+    if not _engine_is_operational():
         raise HTTPException(status_code=503, detail="Fail-Closed: Engine, stockage ou broker non prêt")
     # M-14: Vérification d'appartenance du ticket aux positions ouvertes du compte actif
     open_positions = getattr(_engine.state_manager, "positions", [])
