@@ -1,3 +1,4 @@
+import os
 import sys
 import multiprocessing
 import uvicorn
@@ -57,8 +58,10 @@ def main():
     
     print("Step 6: Uvicorn"); sys.stdout.flush()
     # Démarrage serveur API (Bloquant)
-    logging.info("Démarrage du serveur API sur http://0.0.0.0:8000")
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="info")
+    api_host = os.getenv("API_HOST", "127.0.0.1")
+    api_port = int(os.getenv("API_PORT", "8000"))
+    logging.info(f"Démarrage du serveur API sur http://{api_host}:{api_port}")
+    uvicorn.run(app, host=api_host, port=api_port, log_level="info")
 
 if __name__ == "__main__":
     import multiprocessing

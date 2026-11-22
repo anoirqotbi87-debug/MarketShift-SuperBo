@@ -32,7 +32,7 @@ from infrastructure.config import Config
 from application.engine import Engine
 from core.interfaces import OrderType, Signal, SystemReadiness
 from infrastructure.database import SessionLocal, get_db
-from infrastructure.credential_vault import encrypt_secret, decrypt_secret
+from infrastructure.credential_vault import encrypt_secret, decrypt_secret, needs_reencrypt
 from infrastructure import models  # noqa: F401  — enregistre les tables SQLAlchemy (create_all)
 from utils.env_writer import atomic_update_env
 from core.execution_metrics import execution_metrics
@@ -180,12 +180,17 @@ _ws_manager = ConnectionManager()
 
 app = FastAPI(title="MarketShift SuperBot API v2.0")
 
+_cors_origins = [
+    origin.strip()
+    for origin in getattr(Config, "CORS_ALLOWED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://.*\.vercel\.app$|^https://.*\.sevalla\.app$",
+    allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["X-API-Key", "Content-Type", "Authorization"],
 )
 
 @app.middleware("http")
@@ -256,7 +261,7 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             logging.error("[WebSocket] ⛔ Clé API non configurée : accès refusé.")
             await websocket.close(code=1008, reason="API Key not configured")
             return
-    elif api_key != valid_key:
+    elif not api_key or not secrets.compare_digest(api_key, valid_key):
         await websocket.close(code=1008, reason="Invalid API Key")
         return
         
@@ -526,7 +531,7 @@ def get_status():
 
 
 @app.get("/execution-metrics")
-def get_execution_metrics():
+def get_execution_metrics(api_key: str = Depends(verify_api_key)):
     """Retourne les métriques détaillées de qualité d'exécution et rejets pré-trade (MiFID II / RTS 6)."""
     return execution_metrics.get_metrics()
 
@@ -578,7 +583,7 @@ def control_bot(cmd: ControlCommand, api_key: str = Depends(verify_api_key)):
 
 
 @app.get("/account-information")
-def get_account_information():
+def get_account_information(api_key: str = Depends(verify_api_key)):
     if not _engine or not _engine.state_manager.account:
         raise HTTPException(status_code=503, detail="Account info not available")
 
@@ -624,7 +629,7 @@ def get_account_information():
 
 
 @app.get("/ml-latency")
-def get_ml_latency():
+def get_ml_latency(api_key: str = Depends(verify_api_key)):
     import random
     # Simulation d'un ping / temps d'inférence ONNX
     base_latency = 12.4
@@ -643,7 +648,7 @@ def get_ml_latency():
     }
 
 @app.get("/system-health")
-async def get_system_health():
+async def get_system_health(api_key: str = Depends(verify_api_key)):
     import psutil
     import time as _time
 
@@ -671,7 +676,7 @@ async def get_system_health():
 
 
 @app.get("/market-depth")
-async def get_market_depth(symbol: str = "EURUSD"):
+async def get_market_depth(symbol: str = "EURUSD", api_key: str = Depends(verify_api_key)):
     """
     Carnet d'ordres réel : prix central réel (bid/ask moyen) ; les niveaux
     de profondeur ne sont pas exposés par l'API MT5 publique, donc seuls le
@@ -709,7 +714,7 @@ async def get_market_depth(symbol: str = "EURUSD"):
 
 @app.get("/macro/news")
 @app.get("/news-filter")
-def get_macro_news_filter():
+def get_macro_news_filter(api_key: str = Depends(verify_api_key)):
     """
     Retourne les détails complets du filtre macro-économique ForexFactory
     avec statuts d'embargo, prochaines annonces et symboles bloqués.
@@ -744,7 +749,7 @@ def get_macro_news_filter():
 
 
 @app.get("/news-events")
-def get_news_events():
+def get_news_events(api_key: str = Depends(verify_api_key)):
     """
     Fournit la liste des actualités macro-économiques majeures.
     Privilégie les vraies annonces High Impact du NewsFilter officiel.
@@ -795,7 +800,7 @@ def get_news_events():
 
 
 @app.get("/positions")
-def get_positions():
+def get_positions(api_key: str = Depends(verify_api_key)):
     if not _engine:
         return []
     res = []
@@ -820,7 +825,7 @@ def get_positions():
 
 
 @app.get("/export-history")
-def export_history(symbol: str = "EURUSD", timeframe: str = "M15", num_bars: int = 50000):
+def export_history(symbol: str = "EURUSD", timeframe: str = "M15", num_bars: int = 50000, api_key: str = Depends(verify_api_key)):
     """Exporte l'historique MT5 sous forme de fichier CSV."""
     if num_bars > 100000:
         raise HTTPException(status_code=400, detail="Maximum 100000 bars (OOM protection)")
@@ -888,7 +893,7 @@ def export_history(symbol: str = "EURUSD", timeframe: str = "M15", num_bars: int
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/history")
-def get_history():
+def get_history(api_key: str = Depends(verify_api_key)):
     """Retourne l'historique réel des deals MT5 sur les 60 derniers jours."""
     if not _engine or not _engine.connector:
         return []
@@ -932,7 +937,7 @@ def get_history():
 
 
 @app.get("/logs")
-def get_logs():
+def get_logs(api_key: str = Depends(verify_api_key)):
     """Retourne les vrais logs Python en mémoire (200 derniers)."""
     return _memory_handler.get_logs()
 
@@ -987,7 +992,7 @@ def toggle_symbol_endpoint(req: ToggleSymbolRequest, api_key: str = Depends(veri
 
 
 @app.get("/symbols")
-def get_symbols():
+def get_symbols(api_key: str = Depends(verify_api_key)):
     """Retourne la liste des symboles actifs et disponibles avec leur signal courant et statut."""
     if not _engine:
         return []
@@ -1033,7 +1038,7 @@ def get_symbols():
 
 
 @app.get("/ml/status")
-def get_ml_status():
+def get_ml_status(api_key: str = Depends(verify_api_key)):
     """Retourne l'état du modèle ML."""
     if not _engine:
         return {"trained": False}
@@ -1941,7 +1946,7 @@ def close_trade(req: CloseRequest, api_key: str = Depends(verify_api_key)):
 
 
 @app.get("/predict")
-def predict_signal(symbol: str = "EURUSD"):
+def predict_signal(symbol: str = "EURUSD", api_key: str = Depends(verify_api_key)):
     """Prédit le signal via ML + Aggregator pour un symbole donné."""
     if not _engine:
         return {"signal": "WAIT", "confidence": 0}
@@ -2202,7 +2207,7 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
 
 
 @app.get("/settings")
-def get_settings():
+def get_settings(api_key: str = Depends(verify_api_key)):
     """Retourne les paramètres runtime actuels."""
     active_syms = list(_engine.symbols) if _engine and hasattr(_engine, 'symbols') else _runtime_settings.active_symbols
     avail_syms = list(_engine.available_symbols) if _engine and hasattr(_engine, 'available_symbols') else _runtime_settings.available_symbols
@@ -2224,7 +2229,7 @@ def get_settings():
 
 
 @app.get("/kelly")
-def get_kelly_stats():
+def get_kelly_stats(api_key: str = Depends(verify_api_key)):
     """Retourne les statistiques Kelly du PositionSizer."""
     if not _engine:
         return {}
@@ -2238,7 +2243,7 @@ def get_kelly_stats():
     }
 
 @app.get("/kpi")
-def get_kpi_metrics():
+def get_kpi_metrics(api_key: str = Depends(verify_api_key)):
     """
     Retourne les KPIs institutionnels calculés depuis la base de données.
     Métriques: Expectancy, Profit Factor, Gross Profit, Gross Loss.
@@ -2432,7 +2437,7 @@ async def run_auto_optimizer(
         return {"error": str(e)}
 
 @app.get("/optimize/status/{job_id}")
-def get_optimization_status(job_id: str):
+def get_optimization_status(job_id: str, api_key: str = Depends(verify_api_key)):
     from optimization.auto_optimizer import optimizer_manager
     raw = optimizer_manager.get_job_status(job_id)
     if not isinstance(raw, dict):
@@ -2491,7 +2496,7 @@ def get_optimization_status(job_id: str):
 
 
 @app.get("/equity-curve")
-def get_equity_curve(timeframe: str = "1D"):
+def get_equity_curve(timeframe: str = "1D", api_key: str = Depends(verify_api_key)):
     if not _engine or not _engine.connector or not _engine.state_manager.account:
         return []
     
@@ -2561,7 +2566,7 @@ def get_equity_curve(timeframe: str = "1D"):
         return []
         
 @app.get("/benchmark-curve")
-def get_benchmark_curve(timeframe: str = "1M", asset: str = "BASKET_TOP5"):
+def get_benchmark_curve(timeframe: str = "1M", asset: str = "BASKET_TOP5", api_key: str = Depends(verify_api_key)):
     if not _engine or not _engine.connector:
         return []
         
@@ -2616,7 +2621,7 @@ def get_benchmark_curve(timeframe: str = "1M", asset: str = "BASKET_TOP5"):
         return []
 
 @app.get("/market-overview")
-def get_market_overview():
+def get_market_overview(api_key: str = Depends(verify_api_key)):
     if not _engine or not _engine.connector:
         return []
     try:
@@ -2996,6 +3001,9 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
         password = decrypt_secret(acc.password_encrypted)
         if not password:
             raise HTTPException(status_code=500, detail="Impossible de déchiffrer le mot de passe du compte")
+        if needs_reencrypt(acc.password_encrypted):
+            acc.password_encrypted = encrypt_secret(password)
+            db.commit()
 
         # Valeurs locales conservées après fermeture de session DB.
         acc_id = acc.id

@@ -301,7 +301,7 @@ export function useMT5Connection(
           ip = 'http://' + ip;
         }
 
-        const res = await fetch(`${ip}/account-information`);
+        const res = await fetch(`${ip}/account-information`, { headers: { 'X-API-Key': import.meta.env.VITE_API_SECRET_KEY || '' } });
         
         if (res.ok) {
           const data = await res.json();
@@ -326,7 +326,7 @@ export function useMT5Connection(
           // --- AI ML Prediction Fetch ---
           try {
             const mlStart = performance.now();
-            const statusRes = await fetch(`${ip}/ml/status`);
+            const statusRes = await fetch(`${ip}/ml/status`, { headers: { 'X-API-Key': import.meta.env.VITE_API_SECRET_KEY || '' } });
             if (statusRes.ok) {
               const statusData = await statusRes.json();
               const mlEnd = performance.now();
@@ -346,7 +346,7 @@ export function useMT5Connection(
           
           // --- Fetch Positions ---
           try {
-            const posRes = await fetch(`${ip}/positions`);
+            const posRes = await fetch(`${ip}/positions`, { headers: { 'X-API-Key': import.meta.env.VITE_API_SECRET_KEY || '' } });
             if (posRes.ok) {
               const posData = await posRes.json();
               setPositions(Array.isArray(posData) ? posData : []);
@@ -357,7 +357,7 @@ export function useMT5Connection(
 
           // --- Fetch History ---
           try {
-            const histRes = await fetch(`${ip}/history`);
+            const histRes = await fetch(`${ip}/history`, { headers: { 'X-API-Key': import.meta.env.VITE_API_SECRET_KEY || '' } });
             if (histRes.ok) {
               const histData = await histRes.json();
               setClosedTrades(Array.isArray(histData) ? histData : []);
@@ -368,7 +368,7 @@ export function useMT5Connection(
 
           // --- Fetch Server Logs ---
           try {
-            const logsRes = await fetch(`${ip}/logs`);
+            const logsRes = await fetch(`${ip}/logs`, { headers: { 'X-API-Key': import.meta.env.VITE_API_SECRET_KEY || '' } });
             if (logsRes.ok) {
               const logsData = await logsRes.json();
               const safeLogs = Array.isArray(logsData) ? logsData : [];
@@ -426,7 +426,7 @@ export function useMT5Connection(
         if (!ip.startsWith('http://') && !ip.startsWith('https://')) {
           ip = 'http://' + ip;
         }
-        const histRes = await fetch(`${ip}/history`);
+        const histRes = await fetch(`${ip}/history`, { headers: { 'X-API-Key': import.meta.env.VITE_API_SECRET_KEY || '' } });
         if (histRes.ok) {
           const histData = await histRes.json();
           setClosedTrades(Array.isArray(histData) ? histData : []);
