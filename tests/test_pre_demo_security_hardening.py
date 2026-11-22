@@ -216,7 +216,7 @@ def test_exness_trial_server_recognized_as_demo_and_real_rejected():
 
     cfg_trial = AppConfig(
         ACTIVE_BROKER="exness",
-        EXNESS_LOGIN=123456,
+        EXNESS_LOGIN="123456",
         EXNESS_PASSWORD="dummy_test_password",
         EXNESS_SERVER="Exness-MT5Trial16",
     )
@@ -224,7 +224,7 @@ def test_exness_trial_server_recognized_as_demo_and_real_rejected():
 
     cfg_real = AppConfig(
         ACTIVE_BROKER="exness",
-        EXNESS_LOGIN=123456,
+        EXNESS_LOGIN="123456",
         EXNESS_PASSWORD="dummy_test_password",
         EXNESS_SERVER="Exness-MT5Real16",
     )
@@ -232,7 +232,7 @@ def test_exness_trial_server_recognized_as_demo_and_real_rejected():
 
     cfg_live_trial = AppConfig(
         ACTIVE_BROKER="exness",
-        EXNESS_LOGIN=123456,
+        EXNESS_LOGIN="123456",
         EXNESS_PASSWORD="dummy_test_password",
         EXNESS_SERVER="Exness-MT5RealTrial",
     )
