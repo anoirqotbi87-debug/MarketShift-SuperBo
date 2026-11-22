@@ -66,6 +66,14 @@ $credentialKeys = switch ($activeBroker) {
 }
 foreach ($key in $credentialKeys) {
     if ([string]::IsNullOrWhiteSpace($settings[$key])) { Stop-Check "Paramètre $key manquant dans .env." }
+    if ($settings[$key] -match '(?i)(replace_with|placeholder|your_mt5|changeme)') {
+        Stop-Check "Paramètre $key contient encore une valeur placeholder."
+    }
+}
+$loginKey = if ($activeBroker -eq "xm") { "XM_LOGIN" } else { "EXNESS_LOGIN" }
+$parsedLogin = 0L
+if (-not [long]::TryParse($settings[$loginKey], [ref]$parsedLogin) -or $parsedLogin -le 0) {
+    Stop-Check "$loginKey doit être un identifiant numérique strictement positif."
 }
 Write-Ok "Configuration DEMO de préparation valide pour $activeBroker (aucun secret affiché)."
 
