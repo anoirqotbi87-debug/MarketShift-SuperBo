@@ -1308,8 +1308,8 @@ class TradeRequest(BaseModel):
 
 @app.post("/trade")
 def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
-    if not ServerReadiness.is_ready() or (_engine and not getattr(_engine, "is_ready", True)):
-        raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
+    if not _engine_is_operational():
+        raise HTTPException(status_code=503, detail="Fail-Closed: Engine, stockage ou broker non prêt")
 
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
