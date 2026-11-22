@@ -84,7 +84,7 @@ class StressBrokerConnector(IBrokerConnector):
         self.account_info = AccountInfo(
             login=999999, balance=50000.0, equity=50000.0,
             free_margin=50000.0, margin_level=1000.0,
-            currency="USD", server="StressServer"
+            currency="USD", server="StressServer", trade_mode=0
         )
         self.positions: List[PositionInfo] = []
 
@@ -388,7 +388,7 @@ class TestRapidConcurrentOrdersStress:
     """Stress-test 3 : Ingestion rapide de 50 ordres et vérification du worker et des notifications."""
 
     @pytest.mark.asyncio
-    async def test_rapid_ingestion_50_orders(self):
+    async def test_rapid_ingestion_50_orders(self, monkeypatch):
         from application.engine import Engine
 
         mock_connector = StressBrokerConnector(connected=True)
@@ -397,6 +397,9 @@ class TestRapidConcurrentOrdersStress:
         engine = Engine(connector=mock_connector, notifier=mock_notifier)
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        monkeypatch.setattr(Config, "get_broker_credentials", lambda: (999999, "unused", "StressServer"))
+        assert engine.state_manager.update_state() is True
 
         # Démarrage du worker asynchrone
         worker_task = asyncio.create_task(engine._order_routing_worker())
