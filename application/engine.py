@@ -473,6 +473,12 @@ class Engine:
                 await asyncio.sleep(5)
                 continue
             else:
+                self.is_ready = bool(self._storage_ready)
+                SystemReadiness.set_broker_ready(True, "Connecteur connecté et état du compte disponible")
+                SystemReadiness.set_engine_ready(
+                    self.is_ready,
+                    "Engine actif" if self.is_ready else "Stockage non validé"
+                )
                 if self._broker_disconnected_latched:
                     logging.info("[Engine] 🟢 Connexion au courtier MT5 rétablie avec succès.")
                     self._broker_disconnected_latched = False
