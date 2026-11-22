@@ -93,6 +93,7 @@ def test_engine_start_fails_closed_when_initial_broker_connect_fails():
     engine.is_ready = False
     engine.connector = MagicMock()
     engine.connector.connect.return_value = False
+    engine.state_manager = MagicMock()
     engine.notifier = None
 
     result = Engine.start(engine)
