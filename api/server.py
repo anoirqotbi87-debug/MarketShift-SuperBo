@@ -1327,6 +1327,12 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
 
+    if getattr(Config, "DEMO_TRADING_ENABLED", False) is not True:
+        raise HTTPException(
+            status_code=403,
+            detail="Soumission d'ordres démo désactivée: DEMO_TRADING_ENABLED doit être activé explicitement après vérification du compte.",
+        )
+
     if _engine.kill_switch.is_triggered:
         raise HTTPException(status_code=403, detail="KILL SWITCH IS ACTIVE")
     if getattr(_engine.state_manager, "is_paused", False) is True:
