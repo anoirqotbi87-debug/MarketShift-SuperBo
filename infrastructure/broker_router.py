@@ -159,9 +159,8 @@ class BrokerRouter(IBrokerConnector):
         # (504 réconciliable) plutôt que de risquer une double exécution.
         if self._active_broker == self.primary and not getattr(self.primary, "connected", True):
             logging.warning("[BrokerRouter] Primaire déconnecté avant envoi : bascule failover.")
-            if self._switch_to_fallback():
-                return self._active_broker.execute_order(symbol, order_type, volume, sl, tp, magic, comment)
-            return None
+            if not self._switch_to_fallback():
+                return None
 
         if not self._active_account_is_authorized():
             logging.error("[BrokerRouter] Ordre refusé: compte actif non certifié démo ou identité inattendue.")
