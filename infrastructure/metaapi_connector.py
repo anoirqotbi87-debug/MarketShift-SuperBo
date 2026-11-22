@@ -190,17 +190,19 @@ class MetaApiConnector(IBrokerConnector):
 
     def get_positions(self, symbol: Optional[str] = None) -> List[PositionInfo]:
         if not self._is_ready():
-            return []
+            raise RuntimeError("Lecture des positions MetaApi impossible: connexion non synchronisée")
         try:
             return _run_async(self._async_get_positions(symbol))
         except Exception as exc:
             self._logger.error(f"[MetaApi] get_positions erreur : {exc}")
-            return []
+            raise RuntimeError("Lecture des positions MetaApi échouée") from exc
 
     async def _async_get_positions(self, symbol: Optional[str] = None) -> List[PositionInfo]:
         raw_positions = await self._connection.get_positions()
+        if raw_positions is None:
+            raise RuntimeError("MetaApi a retourné une réponse positions nulle")
         result: List[PositionInfo] = []
-        for pos in (raw_positions or []):
+        for pos in raw_positions:
             if symbol and pos.get("symbol") != symbol:
                 continue
             pos_type_str = str(pos.get("type", "")).upper()
