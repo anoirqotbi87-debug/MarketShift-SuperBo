@@ -186,6 +186,8 @@ class Engine:
         # Anti-spam alerte déconnexion MT5 (latch)
         self._broker_disconnected_latched: bool = False
         self._broker_transitioning: bool = False
+        # Sérialise le dernier contrôle de pause et l'appel broker avec la commande pause API.
+        self._order_dispatch_lock = threading.Lock()
         
         # Anti-spam des signaux (un seul signal par bougie par symbole)
         # File de reconciliation des ordres fantomes (suite a timeout MT5)
@@ -1357,6 +1359,48 @@ class Engine:
                 logging.error(f"[Engine] Erreur Trailing Stop Worker: {e}")
             await asyncio.sleep(2.0)
 
+    def pause_trading(self) -> None:
+        """Attend la fin de tout dispatch déjà engagé avant de confirmer la pause."""
+        with self._order_dispatch_lock:
+            self.state_manager.pause()
+
+    def activate_kill_switch(self, reason: str = "MANUAL_TRIGGER_API") -> None:
+        """Sérialise le Kill Switch manuel avec le dispatch broker en cours."""
+        with self._order_dispatch_lock:
+            self.kill_switch.activate(reason)
+
+    def _execute_order_with_pause_gate(self, payload: Dict[str, Any]):
+        """Dernier contrôle fail-closed, atomique avec pause/Kill Switch, juste avant le broker."""
+        with self._order_dispatch_lock:
+            if (
+                getattr(self.state_manager, "is_paused", False) is True
+                or self.is_ready is not True
+                or self._storage_ready is not True
+                or getattr(self.kill_switch, "is_triggered", False) is True
+                or getattr(self, "_broker_transitioning", False) is True
+                or getattr(self.connector, "connected", False) is not True
+                or not self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+            ):
+                logging.warning("[Engine] Dispatch broker annulé au dernier contrôle: état non opérationnel ou pause.")
+                execution_metrics.record_pretrade_rejection("BROKER_NOT_OPERATIONAL")
+                return None
+
+            expected_login, _password, expected_server = Config.get_broker_credentials()
+            if not validate_demo_account_context(self.state_manager.account, expected_login, expected_server):
+                logging.error("[Engine] Dispatch broker annulé: identité démo non conforme au dernier contrôle.")
+                execution_metrics.record_pretrade_rejection("BROKER_IDENTITY_MISMATCH")
+                return None
+
+            return self.connector.execute_order(
+                payload["symbol"],
+                payload["direction"],
+                payload["volume"],
+                payload["sl_price"],
+                payload["tp_price"],
+                payload.get("magic", 0),
+                payload.get("order_comment", ""),
+            )
+
     async def _order_routing_worker(self):
         """
         Worker asynchrone (Hummingbot-style).
@@ -1392,16 +1436,7 @@ class Engine:
                 # Exécution (offload au ThreadPool pour ne pas bloquer ce worker si MT5 est lent) — timeout 4s strict
                 try:
                     result = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            self.connector.execute_order,
-                            payload['symbol'],
-                            payload['direction'],
-                            payload['volume'],
-                            payload['sl_price'],
-                            payload['tp_price'],
-                            payload.get('magic', 0),
-                            payload.get('order_comment', '')
-                        ),
+                        asyncio.to_thread(self._execute_order_with_pause_gate, payload),
                         timeout=4.0
                     )
                 except asyncio.TimeoutError:
