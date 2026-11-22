@@ -188,6 +188,7 @@ class Engine:
         self._broker_transitioning: bool = False
         # Sérialise le dernier contrôle de pause et l'appel broker avec la commande pause API.
         self._order_dispatch_lock = threading.Lock()
+        self._kill_switch_requested: bool = False
         
         # Anti-spam des signaux (un seul signal par bougie par symbole)
         # File de reconciliation des ordres fantomes (suite a timeout MT5)
@@ -1370,9 +1371,18 @@ class Engine:
         self._order_dispatch_lock.release()
 
     def activate_kill_switch(self, reason: str = "MANUAL_TRIGGER_API") -> None:
-        """Sérialise le Kill Switch manuel avec le dispatch broker en cours."""
+        """Bloque immédiatement les dispatchs suivants puis active le Kill Switch sous verrou."""
+        self._kill_switch_requested = True
         with self._order_dispatch_lock:
             self.kill_switch.activate(reason)
+
+    def reset_kill_switch(self, confirm_token: Optional[str] = None):
+        """Réarme le Kill Switch sous le même verrou et libère ensuite le latch de demande."""
+        with self._order_dispatch_lock:
+            result = self.kill_switch.reset(confirm_token=confirm_token)
+            if result is not False:
+                self._kill_switch_requested = False
+            return result
 
     def _execute_order_with_pause_gate(self, payload: Dict[str, Any]):
         """Dernier contrôle fail-closed, atomique avec pause/Kill Switch, juste avant le broker."""
@@ -1385,6 +1395,7 @@ class Engine:
                 getattr(self.state_manager, "is_paused", False) is True
                 or self.is_ready is not True
                 or self._storage_ready is not True
+                or self._kill_switch_requested is True
                 or getattr(self.kill_switch, "is_triggered", False) is True
                 or getattr(self, "_broker_transitioning", False) is True
                 or getattr(self.connector, "connected", False) is not True
