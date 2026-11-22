@@ -23,15 +23,18 @@ class BrokerRouter(IBrokerConnector):
         self.fallback = fallback
         self.notifier = notifier if notifier is not None else telegram_notifier
         self._active_broker = self.primary
-        self.connected = False
         self._lock = threading.Lock()
+
+    @property
+    def connected(self) -> bool:
+        """État réel du connecteur actif, jamais un booléen mémorisé périmé."""
+        return bool(getattr(self._active_broker, "connected", False))
 
     def connect(self) -> bool:
         primary_ok = self.primary.connect()
         
         if primary_ok:
             self._active_broker = self.primary
-            self.connected = True
             logging.info("[Router] Connecté au courtier PRIMAIRE avec succès.")
             return True
             
@@ -40,8 +43,7 @@ class BrokerRouter(IBrokerConnector):
         
         if fallback_ok:
             self._active_broker = self.fallback
-            self.connected = True
-            logging.info("[Router] ✅ Connecté au courtier FALLBACK avec succès.")
+                logging.info("[Router] ✅ Connecté au courtier FALLBACK avec succès.")
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
@@ -54,7 +56,6 @@ class BrokerRouter(IBrokerConnector):
             return True
             
         logging.error("[Router] ❌ Échec critique : Primaire et Fallback injoignables.")
-        self.connected = False
         if self.notifier:
             try:
                 self.notifier.notify_critical_event(
