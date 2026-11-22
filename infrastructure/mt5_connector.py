@@ -213,16 +213,19 @@ class MT5Connector(IBrokerConnector):
         return deals
 
     def get_positions(self, symbol: Optional[str] = None) -> List[PositionInfo]:
-        if not self.connected: return []
+        if not self.connected or mt5 is None:
+            raise RuntimeError("Lecture des positions MT5 impossible: connecteur indisponible")
         
         with self._lock:
-            mt5.initialize()
+            if not mt5.initialize():
+                raise RuntimeError(f"Réinitialisation MT5 impossible: {mt5.last_error()}")
             if symbol:
                 positions = mt5.positions_get(symbol=symbol)
             else:
                 positions = mt5.positions_get()
             
-        if positions is None: return []
+        if positions is None:
+            raise RuntimeError(f"Lecture des positions MT5 échouée: {mt5.last_error()}")
         
         return [
             PositionInfo(
