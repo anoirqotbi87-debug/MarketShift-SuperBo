@@ -269,6 +269,25 @@ def test_connect_persists_encrypted(engine):
     assert all("password" not in a for a in accs)
 
 
+def test_manual_broker_probe_rejects_concurrent_account_transition(engine, monkeypatch):
+    lock = server._broker_account_transition_lock
+    assert lock.acquire(blocking=False)
+    monkeypatch.setattr(
+        server,
+        "_broker_test_connection",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("probe must not run")),
+    )
+    try:
+        with pytest.raises(Exception):
+            _run(
+                server.test_broker_connection(
+                    BrokerTestRequest(server="S1", login=111, password="p1")
+                )
+            )
+    finally:
+        lock.release()
+
+
 def test_broker_account_mutations_reject_concurrent_transition(engine):
     account = _run(
         connect_broker_account(
