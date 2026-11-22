@@ -2906,6 +2906,8 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
     global _engine
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
+    if getattr(_engine, "running", False) is True:
+        raise HTTPException(status_code=409, detail="Arrêtez le moteur avant de changer de compte; la bascule à chaud est désactivée par sécurité")
 
     db = SessionLocal()
     try:
@@ -3029,10 +3031,9 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
             _engine._broker_transitioning = False
             return {"success": False, "error": "Compte cible refusé: snapshot absent/périmé, compte non démo ou identité divergente"}
 
-        storage_ready = bool(getattr(_engine, "_storage_ready", False))
-        SystemReadiness.set_broker_ready(True, "Compte cible connecté et récupéré")
-        SystemReadiness.set_engine_ready(storage_ready, "Engine prêt après bascule" if storage_ready else "Stockage non validé")
-        _engine.is_ready = storage_ready
+        SystemReadiness.set_broker_ready(True, "Compte démo cible connecté et récupéré; redémarrage Engine requis")
+        SystemReadiness.set_engine_ready(False, "Moteur arrêté après changement de compte; redémarrage explicite requis")
+        _engine.is_ready = False
         _engine._broker_transitioning = False
 
         logging.warning(f"[Broker] 🔄 Engine basculé sur compte #{acc_login} ({acc_server})")
