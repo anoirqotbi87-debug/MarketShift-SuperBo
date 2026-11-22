@@ -2975,9 +2975,21 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
 
         # Rafraîchir l'état du compte
         try:
-            _engine.state_manager.update_state()
+            state_updated = _engine.state_manager.update_state()
         except Exception as e:
+            state_updated = False
             logging.error(f"[Broker] Erreur refresh state_manager après switch: {e}")
+
+        if not state_updated or _engine.state_manager.account is None:
+            SystemReadiness.set_broker_ready(False, "Compte non vérifié après bascule broker")
+            SystemReadiness.set_engine_ready(False, "Readiness invalidée après bascule broker")
+            _engine.is_ready = False
+            return {"success": False, "error": "Compte cible connecté mais état du compte non vérifié"}
+
+        storage_ready = bool(getattr(_engine, "_storage_ready", False))
+        SystemReadiness.set_broker_ready(True, "Compte cible connecté et récupéré")
+        SystemReadiness.set_engine_ready(storage_ready, "Engine prêt après bascule" if storage_ready else "Stockage non validé")
+        _engine.is_ready = storage_ready
 
         logging.warning(f"[Broker] 🔄 Engine basculé sur compte #{acc_login} ({acc_server})")
         return {"success": True, "account": _broker_public_dict(acc)}
