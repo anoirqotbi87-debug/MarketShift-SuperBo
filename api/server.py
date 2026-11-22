@@ -574,7 +574,7 @@ def control_bot(cmd: ControlCommand, api_key: str = Depends(verify_api_key)):
         return {"message": "Kill Switch Activé !"}
     elif cmd.action == "reset_kill":
         try:
-            _engine.kill_switch.reset(confirm_token=cmd.confirm_token)
+            _engine.reset_kill_switch(confirm_token=cmd.confirm_token)
             return {"message": "Kill Switch Désactivé avec succès."}
         except PermissionError as pe:
             raise HTTPException(status_code=403, detail=str(pe))
