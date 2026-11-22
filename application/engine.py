@@ -251,6 +251,7 @@ class Engine:
         SystemReadiness.set_engine_ready(False, "Connexion et validation du compte broker en cours")
         SystemReadiness.set_broker_ready(False, "Connexion broker en cours")
         self.is_ready = False
+        self.state_manager.invalidate_snapshot()
 
         # Démarrage du service d'alertes Telegram
         if self.notifier and hasattr(self.notifier, "start"):
@@ -408,6 +409,10 @@ class Engine:
             if not self.connector.connect():
                 logging.error("[Engine] Échec de connexion au broker dans le thread dédié.")
                 self.running = False
+                self.is_ready = False
+                SystemReadiness.set_engine_ready(False, "Reconnexion du thread refusée")
+                SystemReadiness.set_broker_ready(False, "Reconnexion du thread refusée")
+                self.state_manager.invalidate_snapshot()
                 if self.notifier:
                     try:
                         self.notifier.notify_critical_event(
@@ -426,6 +431,7 @@ class Engine:
             self.is_ready = False
             SystemReadiness.set_engine_ready(False, "Crash fatal du thread Engine")
             SystemReadiness.set_broker_ready(False, "Readiness invalidée après crash Engine")
+            self.state_manager.invalidate_snapshot()
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
@@ -445,6 +451,7 @@ class Engine:
         self.ml_trainer.stop()
         if self._thread:
             self._thread.join(timeout=5)
+        self.state_manager.invalidate_snapshot()
         self.connector.disconnect()
         if self.notifier and hasattr(self.notifier, "stop"):
             self.notifier.stop()
@@ -484,12 +491,6 @@ class Engine:
             except Exception as e:
                 logging.error(f"[Engine] Erreur update_state: {e}")
 
-            # Réconciliation des ordres orphelins / fantômes (suite à un timeout MT5)
-            try:
-                await self._reconcile_orphan_orders()
-            except Exception as e:
-                logging.error(f"[Engine] Erreur réconciliation ordres orphelins: {e}")
-
             # Surveillance de connectivité Broker / Compte avec latch anti-spam
             expected_login, _password, expected_server = Config.get_broker_credentials()
             account_context_valid = validate_demo_account_context(
@@ -505,6 +506,7 @@ class Engine:
             if not is_connected:
                 self.is_ready = False
                 SystemReadiness.set_broker_ready(False, "Connectivité ou état du compte broker indisponible")
+                SystemReadiness.set_engine_ready(False, "Engine suspendu: compte broker non opérationnel")
                 if not self._broker_disconnected_latched:
                     self._broker_disconnected_latched = True
                     logging.error("[Engine] 🚨 Perte de connexion au courtier MT5 / Compte indisponible !")
@@ -529,6 +531,12 @@ class Engine:
                 if self._broker_disconnected_latched:
                     logging.info("[Engine] 🟢 Connexion au courtier MT5 rétablie avec succès.")
                     self._broker_disconnected_latched = False
+
+            # Réconciliation uniquement après validation de la connectivité, de l'identité démo et de la fraîcheur.
+            try:
+                await self._reconcile_orphan_orders()
+            except Exception as e:
+                logging.error(f"[Engine] Erreur réconciliation ordres orphelins: {e}")
 
             # Vérifications de sécurité (Circuit Breaker)
             self.circuit_breaker.check()
