@@ -187,6 +187,7 @@ def test_store_allows_retry_after_failed():
 def test_trade_with_idem_key_uses_derived_magic_and_ms_comment(client):
     with patch.object(idempotency_store, "create_process", wraps=idempotency_store.create_process), \
             patch("api.server._engine") as mock_engine:
+            _wire_engine_dispatch(mock_engine)
             mock_engine.kill_switch.is_triggered = False
             mock_engine.connector.execute_order.return_value = {
                 "ticket": 424242,
