@@ -254,3 +254,27 @@ def test_api_trade_rejected_while_bot_is_paused_even_if_readiness_is_valid(clien
                 )
                 assert response.status_code == 403
                 mock_engine.connector.execute_order.assert_not_called()
+
+
+def test_engine_thread_reconnect_failure_invalidates_readiness_and_snapshot():
+    from application.engine import Engine
+
+    SystemReadiness.set_storage_ready(True, "test")
+    SystemReadiness.set_engine_ready(True, "previous state")
+    SystemReadiness.set_broker_ready(True, "previous state")
+    engine = Engine.__new__(Engine)
+    engine.connector = MagicMock()
+    engine.connector.connect.return_value = False
+    engine.running = True
+    engine.is_ready = True
+    engine.state_manager = MagicMock()
+    engine.notifier = None
+
+    Engine._run_async_loop_thread(engine)
+
+    assert engine.running is False
+    assert engine.is_ready is False
+    assert SystemReadiness.is_ready() is False
+    assert SystemReadiness.get_status_summary()["engine_ready"] is False
+    assert SystemReadiness.get_status_summary()["broker_ready"] is False
+    engine.state_manager.invalidate_snapshot.assert_called_once()
