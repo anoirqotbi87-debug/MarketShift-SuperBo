@@ -307,6 +307,8 @@ class TestEngineTradeOpenHook:
         engine.kill_switch.is_triggered = False
         assert engine.state_manager.update_state() is True
         engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
         assert engine.state_manager.update_state() is True
 
         # Enfilage d'un ordre simulé
@@ -355,6 +357,8 @@ class TestEngineTradeOpenHook:
         engine.running = True
         engine.order_queue = asyncio.Queue()
         engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
         assert engine.state_manager.update_state() is True
 
         payload = {
@@ -397,6 +401,8 @@ class TestEngineTradeOpenHook:
         engine.running = True
         engine.order_queue = asyncio.Queue()
         engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
         assert engine.state_manager.update_state() is True
 
         payload = {
@@ -434,6 +440,8 @@ class TestEngineTradeOpenHook:
         engine.running = True
         engine.order_queue = asyncio.Queue()
         engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
         assert engine.state_manager.update_state() is True
 
         payload = {
