@@ -185,6 +185,7 @@ class Engine:
 
         # Anti-spam alerte déconnexion MT5 (latch)
         self._broker_disconnected_latched: bool = False
+        self._broker_transitioning: bool = False
         
         # Anti-spam des signaux (un seul signal par bougie par symbole)
         # File de reconciliation des ordres fantomes (suite a timeout MT5)
@@ -463,6 +464,9 @@ class Engine:
             self._known_position_tickets.add(p.ticket)
 
         while self.running:
+            if getattr(self, "_broker_transitioning", False):
+                await asyncio.sleep(0.1)
+                continue
             if self.kill_switch.is_triggered:
                 await asyncio.sleep(1)
                 continue
