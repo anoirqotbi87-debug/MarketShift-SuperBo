@@ -99,10 +99,10 @@ class SMCStrategy(StrategyBase):
             candle_range = (ob_window['high'] - ob_window['low']).replace(0, 1e-9)
             is_significant = body_size > (candle_range * 0.3)
             
-            next1_bullish = is_bullish.shift(-1).fillna(False)
-            next2_bullish = is_bullish.shift(-2).fillna(False)
-            next1_bearish = is_bearish.shift(-1).fillna(False)
-            next2_bearish = is_bearish.shift(-2).fillna(False)
+            next1_bullish = is_bullish.shift(-1, fill_value=False)
+            next2_bullish = is_bullish.shift(-2, fill_value=False)
+            next1_bearish = is_bearish.shift(-1, fill_value=False)
+            next2_bearish = is_bearish.shift(-2, fill_value=False)
             
             valid_bullish_obs = is_bearish & is_significant & next1_bullish & next2_bullish
             valid_bearish_obs = is_bullish & is_significant & next1_bearish & next2_bearish
