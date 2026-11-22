@@ -251,7 +251,9 @@ class Engine:
         SystemReadiness.set_engine_ready(False, "Connexion et validation du compte broker en cours")
         SystemReadiness.set_broker_ready(False, "Connexion broker en cours")
         self.is_ready = False
-        self.state_manager.invalidate_snapshot()
+        invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
+        if callable(invalidate_snapshot):
+            invalidate_snapshot()
 
         # Démarrage du service d'alertes Telegram
         if self.notifier and hasattr(self.notifier, "start"):
@@ -412,7 +414,9 @@ class Engine:
                 self.is_ready = False
                 SystemReadiness.set_engine_ready(False, "Reconnexion du thread refusée")
                 SystemReadiness.set_broker_ready(False, "Reconnexion du thread refusée")
-                self.state_manager.invalidate_snapshot()
+                invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
+        if callable(invalidate_snapshot):
+            invalidate_snapshot()
                 if self.notifier:
                     try:
                         self.notifier.notify_critical_event(
@@ -431,7 +435,9 @@ class Engine:
             self.is_ready = False
             SystemReadiness.set_engine_ready(False, "Crash fatal du thread Engine")
             SystemReadiness.set_broker_ready(False, "Readiness invalidée après crash Engine")
-            self.state_manager.invalidate_snapshot()
+            invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
+        if callable(invalidate_snapshot):
+            invalidate_snapshot()
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
@@ -451,7 +457,9 @@ class Engine:
         self.ml_trainer.stop()
         if self._thread:
             self._thread.join(timeout=5)
-        self.state_manager.invalidate_snapshot()
+        invalidate_snapshot = getattr(getattr(self, "state_manager", None), "invalidate_snapshot", None)
+        if callable(invalidate_snapshot):
+            invalidate_snapshot()
         self.connector.disconnect()
         if self.notifier and hasattr(self.notifier, "stop"):
             self.notifier.stop()
