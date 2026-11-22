@@ -3,7 +3,16 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 from infrastructure.config import Config
 from api.server import app
-from core.interfaces import PositionInfo, OrderType
+from core.interfaces import PositionInfo, OrderType, SystemReadiness
+
+
+@pytest.fixture(autouse=True)
+def readiness_prerequisites():
+    SystemReadiness.set_storage_ready(True, "Test prerequisite")
+    SystemReadiness.set_engine_ready(True, "Test prerequisite")
+    SystemReadiness.set_broker_ready(True, "Test prerequisite")
+    yield
+    SystemReadiness.reset()
 
 
 @pytest.fixture
