@@ -547,9 +547,7 @@ def control_bot(cmd: ControlCommand, api_key: str = Depends(verify_api_key)):
 
     # Les commandes d'arrêt restent disponibles même si le système n'est pas prêt.
     # Les commandes de reprise/réarmement exigent une readiness complète.
-    if cmd.action in ("resume", "reset_kill") and (
-        not ServerReadiness.is_ready() or not getattr(_engine, "is_ready", False)
-    ):
+    if cmd.action in ("resume", "reset_kill") and not _engine_is_operational():
         raise HTTPException(status_code=503, detail="Fail-Closed: Engine ou stockage non prêt")
 
     if cmd.action == "pause":
