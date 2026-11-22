@@ -346,6 +346,11 @@ def test_broker_router_anti_duplicate_identifies_genuinely_new_position():
 
     primary = MagicMock()
     fallback = MagicMock()
+    primary.connected = True
+    primary.get_account_info.return_value = AccountInfo(
+        login=123, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="DemoServer", trade_mode=0
+    )
     router = BrokerRouter(primary, fallback)
 
     new_pos = PositionInfo(
@@ -387,6 +392,11 @@ def test_broker_router_does_not_falsely_match_preexisting_position():
     fallback = MagicMock()
     fallback.connect.return_value = True
     fallback.execute_order.return_value = {"ticket": 999, "price": 1.0852, "volume": 0.01}
+    primary.connected = True
+    primary.get_account_info.return_value = AccountInfo(
+        login=123, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="DemoServer", trade_mode=0
+    )
     router = BrokerRouter(primary, fallback)
 
     old_pos = PositionInfo(
