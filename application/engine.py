@@ -583,7 +583,7 @@ class Engine:
 
     async def _process_symbol_async(self, symbol: str):
         """Traite un symbole de manière asynchrone : données → signal → ML → sizing → exécution."""
-        if getattr(self.state_manager, "is_paused", False):
+        if getattr(self.state_manager, "is_paused", False) is True:
             return
         # 1. Récupérer les données OHLCV primaire (LTF) — timeout 5s strict
         try:
