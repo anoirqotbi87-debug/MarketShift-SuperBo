@@ -136,6 +136,20 @@ def test_derive_order_magic_distinct_for_distinct_keys():
 # 2. POST /trade avec idem_key : magic + commentaire ms_ transmis, puis statut
 # ---------------------------------------------------------------------------
 
+def _wire_engine_dispatch(mock_engine):
+    def dispatch(payload):
+        return mock_engine.connector.execute_order(
+            payload["symbol"],
+            payload["direction"],
+            payload["volume"],
+            sl=payload["sl_price"],
+            tp=payload["tp_price"],
+            magic=payload.get("magic", 0),
+            comment=payload.get("order_comment", ""),
+        )
+    mock_engine._execute_order_with_pause_gate.side_effect = dispatch
+
+
 def _post_trade(client, **overrides):
     headers = {"X-API-Key": "verrou_key"}
     payload = {
@@ -216,6 +230,7 @@ def test_trade_with_idem_key_uses_derived_magic_and_ms_comment(client):
 def test_trade_blocks_reuse_of_confirmed_idem_key_without_resending(client):
     """Une clé déjà CONFIRMED ne peut JAMAIS déclencher une seconde exécution."""
     with patch("api.server._engine") as mock_engine:
+        _wire_engine_dispatch(mock_engine)
         mock_engine.kill_switch.is_triggered = False
         mock_engine.connector.execute_order.return_value = {
             "ticket": 424243,
