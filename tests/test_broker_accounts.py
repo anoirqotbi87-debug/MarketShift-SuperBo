@@ -23,6 +23,7 @@ os.environ["SQLALCHEMY_DATABASE_URL"] = f"sqlite:///{_TMP_DB}"
 
 import pytest
 
+from core.interfaces import AccountInfo
 from infrastructure.database import Base, engine
 import infrastructure.models  # noqa: F401 — enregistre BrokerAccount
 
