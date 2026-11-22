@@ -12,7 +12,8 @@ def readiness_prerequisites():
     SystemReadiness.set_storage_ready(True, "Test prerequisite")
     SystemReadiness.set_engine_ready(True, "Test prerequisite")
     SystemReadiness.set_broker_ready(True, "Test prerequisite")
-    yield
+    with patch.object(Config, "get_broker_credentials", return_value=(123, "test-password-not-used", "DemoServer")):
+        yield
     SystemReadiness.reset()
 
 @pytest.fixture
@@ -43,6 +44,11 @@ def test_trade_without_sl_returns_422(client):
         headers = {"X-API-Key": "test_key_m01"}
         with patch("api.server._engine") as mock_engine:
             mock_engine.kill_switch.is_triggered = False
+            mock_engine.connector.connected = True
+            mock_engine.state_manager.account = AccountInfo(
+                login=123, balance=1000.0, equity=1000.0, free_margin=900.0,
+                margin_level=500.0, currency="USD", server="DemoServer", trade_mode=0
+            )
 
             # 1. Requête sans SL ni TP
             res = client.post(
@@ -87,7 +93,8 @@ def test_trade_with_sl_price_executes_with_stop_loss(client):
                 free_margin=9000.0,
                 margin_level=500.0,
                 currency="USD",
-                server="DemoServer"
+                server="DemoServer",
+                trade_mode=0
             )
             mock_engine.state_manager.positions = []
             mock_engine.connector.get_symbol_info.return_value = make_symbol_info()
