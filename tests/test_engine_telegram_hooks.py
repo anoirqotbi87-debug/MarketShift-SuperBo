@@ -22,7 +22,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from core.interfaces import IBrokerConnector, AccountInfo, PositionInfo, OrderType, Signal
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 
 
 # ════════════════════════════════════════════════════════════════════════════════
@@ -70,7 +70,8 @@ class MockBrokerConnector(IBrokerConnector):
             free_margin=10000.0,
             margin_level=1000.0,
             currency="USD",
-            server="MockServer"
+            server="MockServer",
+            trade_mode=0
         )
         self.positions: List[PositionInfo] = []
         self.history_deals: List[MockDeal] = []
@@ -863,11 +864,12 @@ class TestEngineLifecycleAndWiring:
         with sqlite3.connect(test_db):
             pass
 
-        with patch.object(Config, "SQLITE_DB_PATH", str(test_db), create=True):
+        with patch.object(Config, "SQLITE_DB_PATH", str(test_db), create=True), \
+             patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
             engine = Engine(connector=mock_connector, notifier=mock_notifier)
 
             with patch.object(engine, "_run_async_loop_thread"):
-                engine.start()
+                assert engine.start() is True
                 assert mock_notifier.started is True
 
                 engine.stop()
