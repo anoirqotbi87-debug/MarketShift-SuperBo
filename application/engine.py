@@ -385,6 +385,9 @@ class Engine:
         except Exception as e:
             logging.critical(f"[Engine] 💥 Crash fatal dans le thread du moteur : {e}", exc_info=True)
             self.running = False
+            self.is_ready = False
+            SystemReadiness.set_engine_ready(False, "Crash fatal du thread Engine")
+            SystemReadiness.set_broker_ready(False, "Readiness invalidée après crash Engine")
             if self.notifier:
                 try:
                     self.notifier.notify_critical_event(
