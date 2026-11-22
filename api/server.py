@@ -3066,22 +3066,48 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
 
 @app.delete("/brokers/accounts/{account_id}")
 async def delete_broker_account(account_id: int, api_key: str = Depends(verify_api_key)):
-    """Supprime un compte enregistré de la base SQLite."""
+    """Supprime un compte; la suppression de l'actif invalide le runtime sans auto-failover."""
+    global _engine
     db = SessionLocal()
+    transition_started = False
     try:
         from infrastructure.models import BrokerAccount
         acc = db.query(BrokerAccount).filter(BrokerAccount.id == account_id).first()
         if not acc:
             raise HTTPException(status_code=404, detail="Compte introuvable")
-        was_active = acc.is_active
+        was_active = acc.is_active is True
+
+        if was_active and _engine is not None:
+            if getattr(_engine, "running", False) is True:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Arrêtez le moteur avant de supprimer le compte broker actif; aucun changement à chaud n'est autorisé",
+                )
+            _engine._broker_transitioning = True
+            transition_started = True
+            _engine.is_ready = False
+            SystemReadiness.set_engine_ready(False, "Suppression du compte broker actif")
+            SystemReadiness.set_broker_ready(False, "Suppression du compte broker actif")
+            try:
+                _engine.state_manager.invalidate_snapshot()
+            except Exception as invalidate_error:
+                logging.error(f"[Broker] Impossible d'invalider le snapshot avant suppression: {invalidate_error}")
+                raise HTTPException(status_code=503, detail="Suppression refusée: snapshot runtime non invalidé")
+            try:
+                if _engine.connector is not None:
+                    _engine.connector.disconnect()
+            except Exception as disconnect_error:
+                logging.error(f"[Broker] Impossible de déconnecter le compte actif avant suppression: {disconnect_error}")
+                raise HTTPException(status_code=503, detail="Suppression refusée: déconnexion broker impossible")
+
         db.delete(acc)
         db.commit()
-        if was_active:
-            # Rendre le premier compte restant actif si l'actif a été supprimé
-            remaining = db.query(BrokerAccount).order_by(BrokerAccount.id).first()
-            if remaining:
-                remaining.is_active = True
-                db.commit()
-        return {"success": True}
+        # Ne jamais activer automatiquement un autre compte: il doit passer par switch_active_broker.
+        return {"success": True, "active_account_cleared": bool(was_active)}
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
+        if transition_started and _engine is not None:
+            _engine._broker_transitioning = False
