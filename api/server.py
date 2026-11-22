@@ -2961,6 +2961,11 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
             logging.warning(f"[Broker] Switch vers #{acc_login} échoué (Router.connect refusé). État restauré.")
             return {"success": False, "error": "Impossible de se connecter au compte cible (MT5 refusé)"}
 
+        # Invalider les opérations sensibles pendant le basculement.
+        _engine.is_ready = False
+        SystemReadiness.set_engine_ready(False, "Bascule broker en cours")
+        SystemReadiness.set_broker_ready(False, "Bascule broker en cours")
+
         # Rebrancher les références de l'Engine sans modifier l'architecture
         _engine.connector = new_router
         if hasattr(_engine, "state_manager") and hasattr(_engine.state_manager, "connector"):
