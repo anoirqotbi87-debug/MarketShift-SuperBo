@@ -314,6 +314,7 @@ class Engine:
         self.ml_trainer.start_auto_retrain(self.connector, self.symbols)
 
         logging.info("[Engine] ✅ Démarré avec succès en mode Asyncio.")
+        return True
 
     def update_trading_mode(
         self,
