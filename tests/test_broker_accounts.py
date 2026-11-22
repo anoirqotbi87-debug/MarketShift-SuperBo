@@ -343,6 +343,68 @@ def test_switch_snapshot_failure_restores_runtime_references_and_disconnects_can
     assert len(active) == 1 and active[0]["login"] == 111
 
 
+def test_switch_probe_exception_keeps_persisted_account_and_runtime_unchanged(engine, monkeypatch):
+    server._broker_test_connection = _sim_success
+    first = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="OldServer", login=111, password="old", broker_name="Old", account_type="DEMO")
+        )
+    )
+    target = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="FakeDemoServer", login=222, password="target", broker_name="Target", account_type="DEMO")
+        )
+    )
+    previous_router = object()
+    engine.connector = previous_router
+    engine.state_manager.connector = previous_router
+    engine.kill_switch.connector = previous_router
+    from infrastructure.config import AppConfig
+    monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (222, "target", "FakeDemoServer"))
+
+    async def raise_probe(*_args, **_kwargs):
+        raise RuntimeError("simulated probe failure")
+
+    monkeypatch.setattr(server, "_broker_test_connection", raise_probe)
+    result = _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
+
+    assert result["success"] is False
+    assert engine.connector is previous_router
+    assert engine.state_manager.connector is previous_router
+    assert engine.kill_switch.connector is previous_router
+    assert engine.state_manager.invalidated is True
+    active = [a for a in _run(list_broker_accounts()) if a["is_active"]]
+    assert len(active) == 1 and active[0]["login"] == 111
+
+
+def test_switch_persists_target_only_after_validated_demo_snapshot(engine, monkeypatch):
+    server._broker_test_connection = _sim_success
+    first = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="OldServer", login=111, password="old", broker_name="Old", account_type="DEMO")
+        )
+    )
+    target = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="FakeDemoServer", login=222, password="target", broker_name="Target", account_type="DEMO")
+        )
+    )
+    from infrastructure.config import AppConfig
+    monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (222, "target", "FakeDemoServer"))
+
+    result = _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
+
+    assert result["success"] is True
+    assert result["account"]["login"] == 222
+    assert engine.connector is FakeRouter.instances[-1]
+    assert engine.state_manager.connector is engine.connector
+    assert engine.kill_switch.connector is engine.connector
+    assert engine.is_ready is False
+    assert engine._broker_transitioning is False
+    active = [a for a in _run(list_broker_accounts()) if a["is_active"]]
+    assert len(active) == 1 and active[0]["login"] == 222
+
+
 def test_switch_failure_restores_active(engine):
     server._broker_test_connection = _sim_success
     r1 = _run(
