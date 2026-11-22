@@ -2800,7 +2800,16 @@ async def list_broker_accounts(api_key: str = Depends(verify_api_key)):
 
 @app.post("/brokers/test-connection")
 async def test_broker_connection(req: BrokerTestRequest, api_key: str = Depends(verify_api_key)):
-    """Teste l'authentification MT5 (server/login/password) avec timeout strict 4s."""
+    if not _broker_account_transition_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Une opération broker est déjà en cours")
+    try:
+        return await _test_broker_connection_locked(req, api_key)
+    finally:
+        _broker_account_transition_lock.release()
+
+
+async def _test_broker_connection_locked(req: BrokerTestRequest, api_key: str):
+    """Teste l'authentification MT5 sans chevauchement avec une transition broker."""
     result = await _broker_test_connection(req.server, req.login, req.password)
     logging.info(f"[Broker] Test connexion server={req.server} login={req.login} -> success={result.get('success')}")
     return result
@@ -2882,6 +2891,9 @@ async def _connect_broker_account_locked(req: BrokerConnectRequest, api_key: str
 
     # 3. Vérification réseau best-effort en arrière-plan (jamais bloquant)
     async def _probe_and_record(account_id_: int, server_: str, login_: int, password_: str) -> None:
+        if not _broker_account_transition_lock.acquire(blocking=False):
+            logging.info(f"[Broker] Sonde automatique ignorée pendant une autre opération broker (account #{account_id_})")
+            return
         try:
             probe = await _broker_test_connection(server_, login_, password_)
             db_p = SessionLocal()
@@ -2899,6 +2911,8 @@ async def _connect_broker_account_locked(req: BrokerConnectRequest, api_key: str
                 db_p.close()
         except Exception as e:
             logging.warning(f"[Broker] Vérification réseau en arrière-plan échouée (account #{account_id_}): {e}")
+        finally:
+            _broker_account_transition_lock.release()
 
     asyncio.create_task(_probe_and_record(account_id, server_s, req.login, req.password))
 
