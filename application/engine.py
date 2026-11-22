@@ -172,7 +172,12 @@ class Engine:
 
         self._last_signal_candle: Dict[str, datetime.datetime] = {}
 
-        self.is_ready: bool = True
+        # is_ready signifie que le moteur a terminé son démarrage broker.
+        # La validation du stockage est suivie séparément.
+        self.is_ready: bool = False
+        self._storage_ready: bool = False
+        SystemReadiness.set_engine_ready(False, "Engine non démarré")
+        SystemReadiness.set_broker_ready(False, "Broker non connecté")
         self._check_sqlite_readiness()
 
         logging.info(
