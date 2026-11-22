@@ -154,3 +154,60 @@ def test_kill_switch_reset_rejected_if_broker_is_disconnected(client):
             )
             assert response.status_code == 503
             mock_engine.kill_switch.reset.assert_not_called()
+
+def test_demo_account_context_requires_certified_demo_and_exact_identity():
+    from types import SimpleNamespace
+    from application.engine import validate_demo_account_context
+
+    demo = SimpleNamespace(
+        login=123456,
+        server="Broker-Demo",
+        is_certified_demo=True,
+    )
+    assert validate_demo_account_context(demo, 123456, "Broker-Demo") is True
+    assert validate_demo_account_context(demo, 999999, "Broker-Demo") is False
+    assert validate_demo_account_context(demo, 123456, "Broker-Real") is False
+    demo.is_certified_demo = False
+    assert validate_demo_account_context(demo, 123456, "Broker-Demo") is False
+
+
+def test_demo_account_context_fails_closed_when_expected_identity_is_missing():
+    from types import SimpleNamespace
+    from application.engine import validate_demo_account_context
+
+    demo = SimpleNamespace(
+        login=123456,
+        server="Broker-Demo",
+        is_certified_demo=True,
+    )
+    assert validate_demo_account_context(demo, 0, "Broker-Demo") is False
+    assert validate_demo_account_context(demo, 123456, "") is False
+    assert validate_demo_account_context(None, 123456, "Broker-Demo") is False
+
+
+def test_engine_start_rejects_uncertified_or_wrong_identity_account():
+    from types import SimpleNamespace
+    from application.engine import Engine
+
+    SystemReadiness.reset()
+    SystemReadiness.set_storage_ready(True, "test")
+    engine = Engine.__new__(Engine)
+    engine._storage_ready = True
+    engine.is_ready = False
+    engine.connector = MagicMock()
+    engine.connector.connect.return_value = True
+    engine.connector.disconnect.return_value = None
+    engine.state_manager = MagicMock()
+    engine.state_manager.update_state.return_value = True
+    engine.state_manager.account = SimpleNamespace(
+        login=123456,
+        server="Broker-Real",
+        is_certified_demo=False,
+    )
+    engine.notifier = None
+    with patch("application.engine.Config.get_broker_credentials", return_value=(123456, "unused", "Broker-Real")):
+        result = Engine.start(engine)
+    assert result is False
+    assert engine.is_ready is False
+    engine.connector.disconnect.assert_called_once()
+    assert SystemReadiness.get_status_summary()["broker_ready"] is False
