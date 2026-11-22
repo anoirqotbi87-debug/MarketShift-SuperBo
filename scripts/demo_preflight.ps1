@@ -52,10 +52,45 @@ if ($settings["DEMO_TRADING_ENABLED"] -ne "false") { Stop-Check "DEMO_TRADING_EN
 if ([string]::IsNullOrWhiteSpace($settings["API_SECRET_KEY"]) -or $settings["API_SECRET_KEY"].Length -lt 32) {
     Stop-Check "API_SECRET_KEY absente ou trop courte (minimum 32 caractères). Sa valeur n'est jamais affichée."
 }
-foreach ($key in @("XM_LOGIN", "XM_PASSWORD", "XM_SERVER")) {
+$activeBroker = if ([string]::IsNullOrWhiteSpace($settings["ACTIVE_BROKER"])) { "xm" } else { $settings["ACTIVE_BROKER"].ToLowerInvariant() }
+$credentialKeys = switch ($activeBroker) {
+    "xm" { @("XM_LOGIN", "XM_PASSWORD", "XM_SERVER") }
+    "exness" { @("EXNESS_LOGIN", "EXNESS_PASSWORD", "EXNESS_SERVER") }
+    default { Stop-Check "ACTIVE_BROKER '$activeBroker' non pris en charge par ce preflight." }
+}
+foreach ($key in $credentialKeys) {
     if ([string]::IsNullOrWhiteSpace($settings[$key])) { Stop-Check "Paramètre $key manquant dans .env." }
 }
-Write-Ok "Configuration DEMO de préparation valide (aucun secret affiché)."
+$apiSecret = $settings["API_SECRET_KEY"]
+if ($apiSecret -match '(?i)placeholder|changeme|your_api|password|secret
+Write-Check "Vérification des modules Python — sans initialisation MT5."
+& python -c "import MetaTrader5, fastapi, sqlalchemy, pytest; print('Dépendances principales importables')"
+if ($LASTEXITCODE -ne 0) { Stop-Check "Dépendances manquantes. Installer requirements.txt dans l'environnement virtuel." }
+Write-Ok "Dépendances principales importables."
+
+$terminal = Get-Process -Name "terminal64" -ErrorAction SilentlyContinue
+if ($terminal) { Write-Ok "Processus terminal64 détecté (aucune connexion effectuée)." }
+else { Write-Host "[INFO ] terminal64 non détecté. Cela n'empêche pas le preflight; aucune connexion n'est tentée." -ForegroundColor Yellow }
+
+if (-not $SkipTests) {
+    Write-Check "Lint de sécurité Ruff."
+    & python -m ruff check . --select=E9,F63,F7,F82
+    if ($LASTEXITCODE -ne 0) { Stop-Check "Ruff a échoué." }
+    Write-Ok "Ruff réussi."
+
+    Write-Check "Tests automatisés."
+    & python -m pytest tests/ -q
+    if ($LASTEXITCODE -ne 0) { Stop-Check "Pytest a échoué." }
+    Write-Ok "Pytest réussi."
+}
+
+Write-Host ""
+Write-Host "PREFLIGHT OK — aucun accès broker, aucune activation d'ordre, aucun ordre envoyé." -ForegroundColor Green
+Write-Host "DEMO_TRADING_ENABLED reste false. La connexion MT5 et tout ordre démo exigent une autorisation distincte."
+) {
+    Stop-Check "API_SECRET_KEY semble être une valeur placeholder."
+}
+Write-Ok "Configuration DEMO de préparation valide pour $activeBroker (aucun secret affiché)."
 
 Write-Check "Vérification des modules Python — sans initialisation MT5."
 & python -c "import MetaTrader5, fastapi, sqlalchemy, pytest; print('Dépendances principales importables')"
