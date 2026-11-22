@@ -95,6 +95,27 @@ from ml.trainer import MLTrainer
 from ml.predictor import MLPredictor
 
 
+def validate_demo_account_context(account, expected_login: int, expected_server: str) -> bool:
+    """Valide strictement le compte attendu et sa certification démo, sans accès broker."""
+    if account is None:
+        return False
+    try:
+        actual_login = int(account.login)
+        actual_server = str(account.server).strip()
+        is_certified_demo = account.is_certified_demo
+        expected_login = int(expected_login)
+        expected_server = str(expected_server).strip()
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return bool(
+        is_certified_demo is True
+        and expected_login > 0
+        and actual_login == expected_login
+        and bool(expected_server)
+        and actual_server.casefold() == expected_server.casefold()
+    )
+
+
 class Engine:
     def __init__(self, connector: IBrokerConnector, db_session=None, notifier: Optional[Any] = None):
         self.connector     = connector
@@ -258,10 +279,19 @@ class Engine:
             state_updated = False
             logging.error(f"[Engine] Échec de lecture initiale du compte broker: {exc}")
 
-        if not state_updated or self.state_manager.account is None:
+        expected_login, _password, expected_server = Config.get_broker_credentials()
+        account_context_valid = validate_demo_account_context(
+            self.state_manager.account, expected_login, expected_server
+        )
+        if not state_updated or not account_context_valid:
             self.is_ready = False
-            SystemReadiness.set_broker_ready(False, "Compte broker non vérifié après connexion")
-            SystemReadiness.set_engine_ready(False, "Démarrage refusé: état du compte indisponible")
+            reason = (
+                "Compte broker absent/non actualisé"
+                if not state_updated
+                else "Compte refusé: certification démo ou identité login/serveur non conforme"
+            )
+            SystemReadiness.set_broker_ready(False, reason)
+            SystemReadiness.set_engine_ready(False, f"Démarrage refusé: {reason}")
             try:
                 self.connector.disconnect()
             except Exception as disconnect_error:
@@ -450,9 +480,13 @@ class Engine:
                 logging.error(f"[Engine] Erreur réconciliation ordres orphelins: {e}")
 
             # Surveillance de connectivité Broker / Compte avec latch anti-spam
+            expected_login, _password, expected_server = Config.get_broker_credentials()
+            account_context_valid = validate_demo_account_context(
+                self.state_manager.account, expected_login, expected_server
+            )
             is_connected = bool(
                 getattr(self.connector, "connected", False)
-                and self.state_manager.account is not None
+                and account_context_valid
                 and (state_updated or self.state_manager.is_paused)
             )
             if not is_connected:
