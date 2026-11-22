@@ -312,6 +312,11 @@ def test_broker_account_mutations_reject_concurrent_transition(engine):
     assert len(_run(list_broker_accounts())) == 1
 
 
+def test_broker_connect_request_requires_explicit_account_type():
+    with pytest.raises(Exception):
+        BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A")
+
+
 def test_connect_rejects_ambiguous_account_type(engine):
     result = _run(
         connect_broker_account(
