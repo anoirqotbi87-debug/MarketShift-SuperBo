@@ -928,6 +928,14 @@ class TestAtomicPauseDispatchGate:
             "order_comment": "pause-gate-test",
         }
 
+    def test_final_dispatch_gate_rejects_by_default_without_demo_opt_in(self):
+        with patch.object(Config, "DEMO_TRADING_ENABLED", False), \
+                patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            result = engine._execute_order_with_pause_gate(self._payload())
+        assert result is None
+        assert connector.executed_orders == []
+
     def test_final_dispatch_gate_rejects_order_after_pause(self):
         with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
             engine, connector = self._ready_engine()
