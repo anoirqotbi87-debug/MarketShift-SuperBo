@@ -899,3 +899,71 @@ class TestEngineLifecycleAndWiring:
 
                 engine.stop()
                 assert mock_notifier.stopped is True
+
+class TestAtomicPauseDispatchGate:
+    def _ready_engine(self):
+        from application.engine import Engine
+        connector = MockBrokerConnector(connected=True)
+        engine = Engine(connector=connector)
+        engine.is_ready = True
+        engine._storage_ready = True
+        engine.kill_switch.is_triggered = False
+        assert engine.state_manager.update_state() is True
+        return engine, connector
+
+    def _payload(self):
+        return {
+            "symbol": "EURUSD",
+            "direction": OrderType.BUY,
+            "volume": 0.1,
+            "sl_price": 1.0800,
+            "tp_price": 1.0900,
+            "magic": 11001,
+            "order_comment": "pause-gate-test",
+        }
+
+    def test_final_dispatch_gate_rejects_order_after_pause(self):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            engine.state_manager.pause()
+            result = engine._execute_order_with_pause_gate(self._payload())
+        assert result is None
+        assert connector.executed_orders == []
+
+    def test_pause_waits_until_inflight_broker_dispatch_finishes(self):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            engine, connector = self._ready_engine()
+            dispatch_started = threading.Event()
+            release_dispatch = threading.Event()
+            pause_finished = threading.Event()
+            original_execute = connector.execute_order
+
+            def blocked_execute(*args, **kwargs):
+                dispatch_started.set()
+                assert release_dispatch.wait(timeout=3.0)
+                return original_execute(*args, **kwargs)
+
+            connector.execute_order = blocked_execute
+            dispatch_thread = threading.Thread(
+                target=engine._execute_order_with_pause_gate,
+                args=(self._payload(),),
+            )
+            dispatch_thread.start()
+            assert dispatch_started.wait(timeout=2.0)
+
+            pause_thread = threading.Thread(
+                target=lambda: (engine.pause_trading(), pause_finished.set())
+            )
+            pause_thread.start()
+            assert not pause_finished.wait(timeout=0.1)
+
+            release_dispatch.set()
+            dispatch_thread.join(timeout=2.0)
+            pause_thread.join(timeout=2.0)
+
+            assert not dispatch_thread.is_alive()
+            assert not pause_thread.is_alive()
+            assert pause_finished.is_set()
+            assert engine.state_manager.is_paused is True
+            assert len(connector.executed_orders) == 1
+
