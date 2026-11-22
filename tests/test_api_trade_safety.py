@@ -80,7 +80,7 @@ def test_trade_with_sl_price_executes_with_stop_loss(client):
         headers = {"X-API-Key": "test_key_m01"}
         with patch("api.server._engine") as mock_engine:
             mock_engine.kill_switch.is_triggered = False
-            mock_engine.connector.execute_order.return_value = {
+            mock_engine._execute_order_with_pause_gate.return_value = {
                 "ticket": 999123,
                 "price": 1.0850,
                 "volume": 0.05
@@ -117,22 +117,22 @@ def test_trade_with_sl_price_executes_with_stop_loss(client):
             assert data.get("ticket") == 999123
 
             # Vérifier que execute_order a reçu le sl et tp
-            mock_engine.connector.execute_order.assert_called_once_with(
-                "EURUSD",
-                OrderType.BUY,
-                0.05,
-                sl=1.0810,
-                tp=1.0920,
-                magic=0,
-                comment=''
-            )
+            mock_engine._execute_order_with_pause_gate.assert_called_once_with({
+                "symbol": "EURUSD",
+                "direction": OrderType.BUY,
+                "volume": 0.05,
+                "sl_price": 1.0810,
+                "tp_price": 1.0920,
+                "magic": 0,
+                "order_comment": "",
+            })
 
 def test_trade_with_sl_pips_computes_prices_and_logs_audit(client):
     with patch.object(Config, "API_SECRET_KEY", "test_key_m01"):
         headers = {"X-API-Key": "test_key_m01"}
         with patch("api.server._engine") as mock_engine:
             mock_engine.kill_switch.is_triggered = False
-            mock_engine.connector.execute_order.return_value = {
+            mock_engine._execute_order_with_pause_gate.return_value = {
                 "ticket": 888456,
                 "price": 1.0850,
                 "volume": 0.01
@@ -170,15 +170,15 @@ def test_trade_with_sl_pips_computes_prices_and_logs_audit(client):
             assert res.status_code == 200
             data = res.json()
             assert data.get("ticket") == 888456
-            mock_engine.connector.execute_order.assert_called_once_with(
-                "EURUSD",
-                OrderType.BUY,
-                0.01,
-                sl=1.0830,
-                tp=1.0890,
-                magic=0,
-                comment=''
-            )
+            mock_engine._execute_order_with_pause_gate.assert_called_once_with({
+                "symbol": "EURUSD",
+                "direction": OrderType.BUY,
+                "volume": 0.01,
+                "sl_price": 1.0830,
+                "tp_price": 1.0890,
+                "magic": 0,
+                "order_comment": "",
+            })
 
 
 def test_trade_excessive_risk_rejected_on_standard_account(client):
@@ -226,7 +226,7 @@ def test_trade_micro_account_tolerates_micro_lot(client):
             mock_engine.kill_switch.is_triggered = False
             mock_engine.pretrade_validator.validate_signal.return_value = True
             mock_engine._compute_sl_tp_prices.return_value = (1.0800, 1.0900)
-            mock_engine.connector.execute_order.return_value = {"ticket": 12345, "price": 1.0850, "volume": 0.01}
+            mock_engine._execute_order_with_pause_gate.return_value = {"ticket": 12345, "price": 1.0850, "volume": 0.01}
             # Compte de 10$
             mock_engine.state_manager.account = AccountInfo(
                 login=123,
