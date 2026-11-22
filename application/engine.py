@@ -583,6 +583,8 @@ class Engine:
 
     async def _process_symbol_async(self, symbol: str):
         """Traite un symbole de manière asynchrone : données → signal → ML → sizing → exécution."""
+        if getattr(self.state_manager, "is_paused", False):
+            return
         # 1. Récupérer les données OHLCV primaire (LTF) — timeout 5s strict
         try:
             df = await asyncio.wait_for(
@@ -1342,6 +1344,10 @@ class Engine:
             try:
                 # Attend un ordre de la queue
                 payload = await self.order_queue.get()
+                if getattr(self.state_manager, "is_paused", False):
+                    logging.warning("[Engine] Ordre en file abandonné: bot en pause.")
+                    self.order_queue.task_done()
+                    continue
                 execution_metrics.record_order_attempt()
                 _t_start = time.perf_counter()
                 
