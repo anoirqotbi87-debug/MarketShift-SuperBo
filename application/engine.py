@@ -450,8 +450,14 @@ class Engine:
                 logging.error(f"[Engine] Erreur réconciliation ordres orphelins: {e}")
 
             # Surveillance de connectivité Broker / Compte avec latch anti-spam
-            is_connected = bool(getattr(self.connector, "connected", False) and (self.state_manager.account is not None))
+            is_connected = bool(
+                getattr(self.connector, "connected", False)
+                and self.state_manager.account is not None
+                and (state_updated or self.state_manager.is_paused)
+            )
             if not is_connected:
+                self.is_ready = False
+                SystemReadiness.set_broker_ready(False, "Connectivité ou état du compte broker indisponible")
                 if not self._broker_disconnected_latched:
                     self._broker_disconnected_latched = True
                     logging.error("[Engine] 🚨 Perte de connexion au courtier MT5 / Compte indisponible !")
