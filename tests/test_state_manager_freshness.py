@@ -143,3 +143,44 @@ def test_metaapi_unsynchronized_positions_read_fails_closed():
     connector._is_ready = lambda: False
     with pytest.raises(RuntimeError, match="connexion non synchronisée"):
         connector.get_positions()
+
+def test_engine_does_not_generate_symbol_work_while_paused():
+    import asyncio
+    from types import SimpleNamespace
+    from application.engine import Engine
+
+    engine = Engine.__new__(Engine)
+    engine.state_manager = SimpleNamespace(is_paused=True)
+    engine.connector = MagicMock()
+
+    asyncio.run(engine._process_symbol_async("EURUSD"))
+    engine.connector.get_historical_data.assert_not_called()
+
+
+def test_order_worker_discards_queued_order_while_paused():
+    import asyncio
+    from types import SimpleNamespace
+    from application.engine import Engine
+
+    async def scenario():
+        engine = Engine.__new__(Engine)
+        engine.running = True
+        engine.order_queue = asyncio.Queue()
+        engine.state_manager = SimpleNamespace(is_paused=True)
+        engine.connector = MagicMock()
+        await engine.order_queue.put({
+            "symbol": "EURUSD",
+            "direction": "BUY",
+            "volume": 0.01,
+            "sl_price": 1.0,
+            "tp_price": 1.1,
+        })
+        worker = asyncio.create_task(engine._order_routing_worker())
+        await asyncio.wait_for(engine.order_queue.join(), timeout=1.0)
+        engine.running = False
+        worker.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await worker
+        engine.connector.execute_order.assert_not_called()
+
+    asyncio.run(scenario())
