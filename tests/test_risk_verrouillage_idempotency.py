@@ -38,7 +38,8 @@ def readiness_prerequisites():
     SystemReadiness.set_engine_ready(True, "Test prerequisite")
     SystemReadiness.set_broker_ready(True, "Test prerequisite")
     with patch.object(AppConfig, "get_broker_credentials", return_value=(123, "unused", "DemoServer")):
-        yield
+        with patch.object(Config, "DEMO_TRADING_ENABLED", True):
+            yield
     SystemReadiness.reset()
 
 
