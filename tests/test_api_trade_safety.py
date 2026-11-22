@@ -13,7 +13,8 @@ def readiness_prerequisites():
     SystemReadiness.set_engine_ready(True, "Test prerequisite")
     SystemReadiness.set_broker_ready(True, "Test prerequisite")
     with patch.object(AppConfig, "get_broker_credentials", return_value=(123, "test-password-not-used", "DemoServer")):
-        yield
+        with patch.object(Config, "DEMO_TRADING_ENABLED", True):
+            yield
     SystemReadiness.reset()
 
 @pytest.fixture
