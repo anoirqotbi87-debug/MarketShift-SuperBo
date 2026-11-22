@@ -28,7 +28,7 @@ import pytest
 import sqlite3
 
 from core.interfaces import IBrokerConnector, AccountInfo, PositionInfo, OrderType
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 from infrastructure.telegram_notifier import TelegramNotifier
 from infrastructure.broker_router import BrokerRouter
 from agents.kill_switch import KillSwitch
@@ -433,7 +433,7 @@ class TestChallenge4FailSafeMode:
         engine.running = True
         engine.order_queue = asyncio.Queue()
         engine.is_ready = True
-        monkeypatch.setattr(Config, "get_broker_credentials", lambda: (999999, "unused", "StressServer"))
+        monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (999999, "unused", "StressServer"))
         assert engine.state_manager.update_state() is True
 
         # Enfilage d'un ordre
