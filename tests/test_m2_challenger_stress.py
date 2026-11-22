@@ -53,7 +53,8 @@ class StressMockBrokerConnector(IBrokerConnector):
             free_margin=50000.0,
             margin_level=1000.0,
             currency="USD",
-            server="StressServer"
+            server="StressServer",
+            trade_mode=0
         )
         self.positions: List[PositionInfo] = []
         self.history_deals: List[Any] = []
@@ -421,7 +422,7 @@ class TestChallenge4FailSafeMode:
         assert len(connector.positions) == 0
 
     @pytest.mark.asyncio
-    async def test_engine_failsafe_trading_with_empty_credentials_notifier(self):
+    async def test_engine_failsafe_trading_with_empty_credentials_notifier(self, monkeypatch):
         disabled_notifier = TelegramNotifier(bot_token="", chat_id="", auto_start=False)
         assert disabled_notifier.enabled is False
 
@@ -431,6 +432,9 @@ class TestChallenge4FailSafeMode:
 
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        monkeypatch.setattr(Config, "get_broker_credentials", lambda: (999999, "unused", "StressServer"))
+        assert engine.state_manager.update_state() is True
 
         # Enfilage d'un ordre
         order_payload = {
