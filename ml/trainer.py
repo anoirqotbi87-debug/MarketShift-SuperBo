@@ -402,7 +402,6 @@ class MLTrainer:
             }
             tscv = TimeSeriesSplit(n_splits=3) # Empêche le look-ahead bias dans la validation croisée
             xgb = XGBClassifier(
-                use_label_encoder=False, 
                 eval_metric='logloss', 
                 random_state=42,
                 scale_pos_weight=scale_pos_weight
