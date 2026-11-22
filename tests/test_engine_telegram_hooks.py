@@ -285,6 +285,11 @@ class MockTelegramNotifier:
 class TestEngineTradeOpenHook:
     """Vérifie le déclenchement de notify_trade_opened lors de l'exécution d'un ordre."""
 
+    @pytest.fixture(autouse=True)
+    def configured_demo_identity(self):
+        with patch.object(Config, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+            yield
+
     @pytest.mark.asyncio
     async def test_order_routing_worker_dispatches_trade_opened_buy(self):
         """Vérifie que l'exécution d'un ordre BUY déclenche notify_trade_opened avec tous les champs."""
@@ -297,6 +302,8 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        assert engine.state_manager.update_state() is True
 
         # Enfilage d'un ordre simulé
         payload = {
