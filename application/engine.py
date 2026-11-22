@@ -288,7 +288,8 @@ class Engine:
         account_context_valid = validate_demo_account_context(
             self.state_manager.account, expected_login, expected_server
         )
-        if not state_updated or not account_context_valid:
+        state_fresh = self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
+        if not state_updated or not state_fresh or not account_context_valid:
             self.is_ready = False
             reason = (
                 "Compte broker absent/non actualisé"
@@ -490,10 +491,12 @@ class Engine:
             account_context_valid = validate_demo_account_context(
                 self.state_manager.account, expected_login, expected_server
             )
+            state_fresh = self.state_manager.is_fresh(Config.BROKER_STATE_MAX_AGE_SECONDS)
             is_connected = bool(
                 getattr(self.connector, "connected", False)
                 and account_context_valid
-                and (state_updated or self.state_manager.is_paused)
+                and state_updated
+                and state_fresh
             )
             if not is_connected:
                 self.is_ready = False
