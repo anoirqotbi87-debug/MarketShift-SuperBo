@@ -66,12 +66,14 @@ class FakeRouter:
         self.fallback = fallback
         self._active_broker = primary
         self.connected = True
+        self.disconnected = False
 
     def connect(self) -> bool:
         return True
 
     def disconnect(self) -> None:
-        return None
+        self.connected = False
+        self.disconnected = True
 
 
 class FakeStateManager:
@@ -79,6 +81,15 @@ class FakeStateManager:
         self.connector = None
         self.account = None
         self.updated = False
+        self.invalidated = False
+
+    def invalidate_snapshot(self) -> None:
+        self.account = None
+        self.updated = False
+        self.invalidated = True
+
+    def is_fresh(self, _max_age_seconds: float) -> bool:
+        return self.updated and self.account is not None
 
     def update_state(self) -> bool:
         self.updated = True
@@ -290,6 +301,39 @@ def test_switch_active_rejects_demo_identity_not_matching_runtime_config(engine)
     with pytest.raises(Exception):
         _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
     assert server._engine.connector is None
+
+
+def test_switch_snapshot_failure_restores_runtime_references_and_disconnects_candidate(engine, monkeypatch):
+    server._broker_test_connection = _sim_success
+    first = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="OldServer", login=111, password="old", broker_name="Old", account_type="DEMO")
+        )
+    )
+    target = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="FakeDemoServer", login=222, password="target", broker_name="Target", account_type="DEMO")
+        )
+    )
+    previous_router = object()
+    engine.connector = previous_router
+    engine.state_manager.connector = previous_router
+    engine.kill_switch.connector = previous_router
+    engine.state_manager.update_state = lambda: False
+    monkeypatch.setattr(server.Config, "get_broker_credentials", lambda: (222, "target", "FakeDemoServer"))
+
+    result = _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
+
+    assert result["success"] is False
+    assert engine.connector is previous_router
+    assert engine.state_manager.connector is previous_router
+    assert engine.kill_switch.connector is previous_router
+    assert engine.state_manager.account is None
+    assert engine.state_manager.invalidated is True
+    assert engine.is_ready is False
+    assert engine._broker_transitioning is False
+    active = [a for a in _run(list_broker_accounts()) if a["is_active"]]
+    assert len(active) == 1 and active[0]["login"] == 111
 
 
 def test_switch_failure_restores_active(engine):
