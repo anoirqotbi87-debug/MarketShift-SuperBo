@@ -324,7 +324,8 @@ def test_switch_snapshot_failure_restores_runtime_references_and_disconnects_can
     engine.state_manager.connector = previous_router
     engine.kill_switch.connector = previous_router
     engine.state_manager.update_state = lambda: False
-    monkeypatch.setattr(server.Config, "get_broker_credentials", lambda: (222, "target", "FakeDemoServer"))
+    from infrastructure.config import AppConfig
+    monkeypatch.setattr(AppConfig, "get_broker_credentials", lambda self: (222, "target", "FakeDemoServer"))
 
     result = _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
 
