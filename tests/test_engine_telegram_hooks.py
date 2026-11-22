@@ -304,6 +304,8 @@ class TestEngineTradeOpenHook:
         engine.order_queue = asyncio.Queue()
         engine.is_ready = True
         assert engine.state_manager.update_state() is True
+        engine.is_ready = True
+        assert engine.state_manager.update_state() is True
 
         # Enfilage d'un ordre simulé
         payload = {
@@ -350,6 +352,8 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        assert engine.state_manager.update_state() is True
 
         payload = {
             'symbol': 'USDJPY',
@@ -390,6 +394,8 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        assert engine.state_manager.update_state() is True
 
         payload = {
             'symbol': 'GBPUSD',
@@ -425,6 +431,8 @@ class TestEngineTradeOpenHook:
         engine.notifier = mock_notifier
         engine.running = True
         engine.order_queue = asyncio.Queue()
+        engine.is_ready = True
+        assert engine.state_manager.update_state() is True
 
         payload = {
             'symbol': 'EURUSD',
