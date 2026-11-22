@@ -82,6 +82,15 @@ class FakeStateManager:
 
     def update_state(self) -> bool:
         self.updated = True
+        self.account = AccountInfo(
+            login=222,
+            balance=10000.0,
+            equity=10000.0,
+            free_margin=9000.0,
+            margin_level=500.0,
+            currency="USD",
+            server="FakeDemoServer",
+        )
         return True
 
 
