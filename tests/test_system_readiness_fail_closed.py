@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from api.server import app
 from core.interfaces import SystemReadiness
-from infrastructure.config import Config
+from infrastructure.config import Config, AppConfig
 
 
 @pytest.fixture
@@ -205,7 +205,7 @@ def test_engine_start_rejects_uncertified_or_wrong_identity_account():
         is_certified_demo=False,
     )
     engine.notifier = None
-    with patch("application.engine.Config.get_broker_credentials", return_value=(123456, "unused", "Broker-Real")):
+    with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "Broker-Real")):
         result = Engine.start(engine)
     assert result is False
     assert engine.is_ready is False
@@ -215,7 +215,7 @@ def test_engine_start_rejects_uncertified_or_wrong_identity_account():
 def test_api_operational_gate_rejects_uncertified_account_even_when_readiness_is_true(client):
     _mark_ready()
     with patch.object(Config, "API_SECRET_KEY", "readiness-test-key"):
-        with patch.object(Config, "get_broker_credentials", return_value=(123456, "unused", "Broker-Demo")):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "Broker-Demo")):
             with patch("api.server._engine") as mock_engine:
                 mock_engine.is_ready = True
                 mock_engine.connector.connected = True
