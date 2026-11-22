@@ -269,6 +269,30 @@ def test_connect_persists_encrypted(engine):
     assert all("password" not in a for a in accs)
 
 
+def test_broker_account_mutations_reject_concurrent_transition(engine):
+    account = _run(
+        connect_broker_account(
+            BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
+        )
+    )
+    lock = server._broker_account_transition_lock
+    assert lock.acquire(blocking=False)
+    try:
+        with pytest.raises(Exception):
+            _run(switch_active_broker(BrokerSwitchRequest(account_id=account["account"]["id"])))
+        with pytest.raises(Exception):
+            _run(delete_broker_account(account["account"]["id"]))
+        with pytest.raises(Exception):
+            _run(
+                connect_broker_account(
+                    BrokerConnectRequest(server="S2", login=222, password="p2", broker_name="B", account_type="DEMO")
+                )
+            )
+    finally:
+        lock.release()
+    assert len(_run(list_broker_accounts())) == 1
+
+
 def test_connect_rejects_ambiguous_account_type(engine):
     result = _run(
         connect_broker_account(
