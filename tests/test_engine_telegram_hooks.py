@@ -287,7 +287,8 @@ class TestEngineTradeOpenHook:
 
     @pytest.fixture(autouse=True)
     def configured_demo_identity(self):
-        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")):
+        with patch.object(AppConfig, "get_broker_credentials", return_value=(123456, "unused", "MockServer")), \
+                patch.object(Config, "DEMO_TRADING_ENABLED", True):
             yield
 
     @pytest.mark.asyncio
@@ -901,6 +902,11 @@ class TestEngineLifecycleAndWiring:
                 assert mock_notifier.stopped is True
 
 class TestAtomicPauseDispatchGate:
+    @pytest.fixture(autouse=True)
+    def allow_demo_order_submissions(self):
+        with patch.object(Config, "DEMO_TRADING_ENABLED", True):
+            yield
+
     def _ready_engine(self):
         from application.engine import Engine
         connector = MockBrokerConnector(connected=True)
