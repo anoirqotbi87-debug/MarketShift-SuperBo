@@ -2845,8 +2845,14 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
                 equity=0.0,
                 currency="USD",
                 last_result="WebTrader · en attente de vérification",
+                is_active=False,
             )
         else:
+            if acc.is_active is True:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Le compte actif ne peut pas être modifié directement; arrêtez le moteur et changez explicitement de compte avant sa mise à jour",
+                )
             acc.balance = float(getattr(acc, "balance", 0.0) or 0.0)
             acc.equity = float(getattr(acc, "equity", 0.0) or 0.0)
             acc.currency = acc.currency or "USD"
@@ -2856,8 +2862,6 @@ async def connect_broker_account(req: BrokerConnectRequest, api_key: str = Depen
             acc.account_type = account_type
 
         # Enregistrement ≠ activation: seul switch_active_broker peut sélectionner un compte validé.
-        acc.is_active = False
-
         db.add(acc)
         db.commit()
         db.refresh(acc)
