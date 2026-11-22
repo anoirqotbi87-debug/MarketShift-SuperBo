@@ -3097,11 +3097,20 @@ async def delete_broker_account(account_id: int, api_key: str = Depends(verify_a
             except Exception as invalidate_error:
                 logging.error(f"[Broker] Impossible d'invalider le snapshot avant suppression: {invalidate_error}")
                 raise HTTPException(status_code=503, detail="Suppression refusée: snapshot runtime non invalidé")
+            runtime_connectors = (
+                _engine.connector,
+                getattr(_engine.state_manager, "connector", None),
+                getattr(getattr(_engine, "kill_switch", None), "connector", None),
+            )
+            seen_connectors = set()
             try:
-                if _engine.connector is not None:
-                    _engine.connector.disconnect()
+                for runtime_connector in runtime_connectors:
+                    if runtime_connector is None or id(runtime_connector) in seen_connectors:
+                        continue
+                    seen_connectors.add(id(runtime_connector))
+                    runtime_connector.disconnect()
             except Exception as disconnect_error:
-                logging.error(f"[Broker] Impossible de déconnecter le compte actif avant suppression: {disconnect_error}")
+                logging.error(f"[Broker] Impossible de déconnecter toutes les références broker avant suppression: {disconnect_error}")
                 raise HTTPException(status_code=503, detail="Suppression refusée: déconnexion broker impossible")
 
         db.delete(acc)
