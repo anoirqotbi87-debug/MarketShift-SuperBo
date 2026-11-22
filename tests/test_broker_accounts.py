@@ -61,7 +61,10 @@ class FakeMT5Connector:
 
 
 class FakeRouter:
+    instances = []
+
     def __init__(self, primary, fallback):
+        self.instances.append(self)
         self.primary = primary
         self.fallback = fallback
         self._active_broker = primary
@@ -132,6 +135,7 @@ def _patch_broker_classes(monkeypatch):
 
     monkeypatch.setattr(mc_mod, "MT5Connector", FakeMT5Connector)
     monkeypatch.setattr(br_mod, "BrokerRouter", FakeRouter)
+    FakeRouter.instances.clear()
     yield
 
 
@@ -332,6 +336,8 @@ def test_switch_snapshot_failure_restores_runtime_references_and_disconnects_can
     assert engine.state_manager.invalidated is True
     assert engine.is_ready is False
     assert engine._broker_transitioning is False
+    assert FakeRouter.instances
+    assert FakeRouter.instances[-1].disconnected is True
     active = [a for a in _run(list_broker_accounts()) if a["is_active"]]
     assert len(active) == 1 and active[0]["login"] == 111
 
