@@ -178,9 +178,12 @@ def test_order_worker_discards_queued_order_while_paused():
         worker = asyncio.create_task(engine._order_routing_worker())
         await asyncio.wait_for(engine.order_queue.join(), timeout=1.0)
         engine.running = False
-        worker.cancel()
-        with pytest.raises(asyncio.CancelledError):
+        if not worker.done():
+            worker.cancel()
+        try:
             await worker
+        except asyncio.CancelledError:
+            pass
         engine.connector.execute_order.assert_not_called()
 
     asyncio.run(scenario())
