@@ -249,7 +249,7 @@ def test_mt5_get_positions_resolves_broker_alias_before_query():
 
     conn = mt5_mod.MT5Connector(login=123, password="pwd", server="Exness-MT5Trial16")
     conn.connected = True
-    conn._symbol_cache["US30"] = "US30m"
+    conn._resolve_symbol = MagicMock(return_value="US30m")
 
     with patch.object(mt5_mod, "mt5", fake_mt5):
         res = conn.get_positions(symbol="US30")
