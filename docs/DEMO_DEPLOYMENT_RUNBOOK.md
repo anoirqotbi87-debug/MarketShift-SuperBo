@@ -10,7 +10,7 @@ Ce document décrit une procédure de préparation. Il ne vaut pas autorisation 
 
 **Déploiement strictement mono-instance sur Windows pour le premier pilote.** Lancer un seul processus `python main.py`; ne pas démarrer plusieurs copies du backend, ne pas activer plusieurs workers Uvicorn et ne pas répliquer le service.
 
-Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `docker-compose.yml` Linux. Le script VPS cherche `terminal64.exe`, mais l'image ne configure pas Wine ni un pont MT5 Windows vérifié. Ce chemin Docker/VPS n'est donc pas une preuve de compatibilité MT5 et ne doit pas être utilisé pour le premier pilote. Le premier pilote doit s'exécuter directement sur Windows avec le terminal MT5 installé localement.
+Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `docker-compose.yml` Linux qui définit `WINEPREFIX` et `WINEDEBUG`. Toutefois, le `Dockerfile` n'installe ni Wine ni ses dépendances graphiques; le script VPS demande de copier `terminal64.exe` sans établir ni tester l'environnement Wine/MT5 complet. Ces variables d'environnement seules ne constituent pas une intégration MT5 vérifiée. Le chemin Docker/VPS n'est donc pas qualifié pour le premier pilote. Celui-ci doit s'exécuter directement sur Windows avec le terminal MT5 du courtier installé localement.
 
 
 - Hôte Windows dédié avec MetaTrader 5 installé et connecté au compte démo désigné.
