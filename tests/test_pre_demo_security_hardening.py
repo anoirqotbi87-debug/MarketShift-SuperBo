@@ -256,3 +256,26 @@ def test_mt5_get_positions_resolves_broker_alias_before_query():
 
     assert res == []
     fake_mt5.positions_get.assert_called_once_with(symbol="US30m")
+
+
+def test_metaapi_execute_order_returns_price_key():
+    """MetaApiConnector._async_execute_order doit retourner la clé 'price' pour éviter KeyError dans Engine."""
+    import asyncio
+    from core.interfaces import OrderType
+    from infrastructure.metaapi_connector import MetaApiConnector
+
+    conn = MetaApiConnector(token="tok", account_id="acc")
+    fake_rpc = MagicMock()
+
+    async def _fake_buy(**kwargs):
+        return {"positionId": "998877", "openPrice": 1.0985}
+
+    fake_rpc.create_market_buy_order = _fake_buy
+    conn._connection = fake_rpc
+
+    res = asyncio.run(
+        conn._async_execute_order("EURUSD", OrderType.BUY, 0.05, 1.0950, 1.1050, 0, "")
+    )
+    assert res is not None
+    assert res["ticket"] == "998877"
+    assert res["price"] == 1.0985

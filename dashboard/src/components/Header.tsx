@@ -55,7 +55,11 @@ export default function Header({
     setActionMsg(null);
     try {
       const res = await sendControlCommand(action);
-      setActionMsg(res?.message ?? res?.error ?? "Action envoyée");
+      if (!res) {
+        setActionMsg("Échec : backend injoignable ou accès refusé");
+      } else {
+        setActionMsg(res.message ?? res.error ?? "Action confirmée");
+      }
     } catch {
       setActionMsg("Erreur réseau vers le backend");
     } finally {
@@ -118,7 +122,7 @@ export default function Header({
           Broker : <span className="text-zinc-200">{brokerLabel}</span>
         </span>
         <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1">
-          Cycle : <span className="text-cyan-300">~0.2s</span>
+          Latence : <span className="text-cyan-300">{snapshot.executionMetrics?.avg_latency_ms ? `${Math.round(snapshot.executionMetrics.avg_latency_ms)}ms` : "—"}</span>
         </span>
         {killSwitch && (
           <span className="inline-flex items-center gap-1 rounded-md border border-rose-900 bg-rose-500/10 px-2 py-1 font-semibold text-rose-400">
@@ -150,7 +154,7 @@ export default function Header({
           <button
             type="button"
             onClick={onOpenSymbols}
-            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-mono text-zinc-300 hover:border-cyan-700 hover:bg-zinc-850 hover:text-cyan-300 transition"
+            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-mono text-zinc-300 hover:border-cyan-700 hover:bg-zinc-800 hover:text-cyan-300 transition"
             title="Ouvrir l'Univers Symboles (Gestion complète)"
           >
             <Globe className="h-3 w-3 text-cyan-400" />
