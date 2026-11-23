@@ -1133,7 +1133,7 @@ def _persist_idempotency_record(idem_key: str, status: str, payload: Optional[Di
             if "reason" in extra:
                 row.reason = extra["reason"]
             if status == ORDER_STATUS_CONFIRMED and not row.confirmed_at:
-                row.confirmed_at = datetime.datetime.utcnow()
+                row.confirmed_at = datetime.datetime.now(datetime.timezone.utc)
             db.commit()
         finally:
             db.close()
@@ -1161,7 +1161,7 @@ def _claim_idempotency_record(idem_key: str, payload: Dict[str, Any]) -> Optiona
             "pre_snapshot_ok": payload.get("pre_snapshot_ok", False),
             "pre_existing_tickets": json.dumps(payload.get("pre_existing_tickets") or [], ensure_ascii=False),
             "ticket": None, "reason": None, "confirmed_at": None,
-            "created_at": datetime.datetime.utcnow(),
+            "created_at": datetime.datetime.now(datetime.timezone.utc),
         }
         table = IdempotencyRecord.__table__
         stmt = sqlite_insert(IdempotencyRecord).values(**values)

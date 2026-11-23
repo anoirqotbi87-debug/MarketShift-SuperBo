@@ -546,10 +546,6 @@ class MLTrainer:
         return self._sample_count
 
     @property
-    def scaler(self) -> Optional[object]:
-        return self._scaler
-
-    @property
     def xgb_model(self) -> Optional[object]:
         return self._xgb_model
 

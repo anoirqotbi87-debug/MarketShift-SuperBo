@@ -66,7 +66,7 @@ class AuditTrail:
         if not os.path.exists(self.output_dir):
             os.makedirs(self.output_dir)
             
-        self.filename = os.path.join(self.output_dir, f"audit_trail_{datetime.datetime.utcnow().strftime('%Y-%m-%d')}.csv")
+        self.filename = os.path.join(self.output_dir, f"audit_trail_{datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')}.csv")
         self._init_file()
 
     def _init_file(self):
@@ -81,7 +81,7 @@ class AuditTrail:
     def log_order(self, order_data: Dict[str, Any]):
         """Enregistre l'ordre avec une signature cryptographique."""
         try:
-            timestamp = datetime.datetime.utcnow().isoformat()
+            timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
             
             raw_string = (
                 f"{timestamp}|{order_data.get('ticket')}|{order_data.get('symbol')}|"

@@ -15,6 +15,8 @@ import threading
 import asyncio
 import datetime
 import math
+from decimal import Decimal, InvalidOperation
+from core.volume_validator import BrokerVolumeConstraintError, validate_broker_volume_constraints
 import uuid
 from typing import Dict, Optional, Any
 import pandas as pd
@@ -498,8 +500,9 @@ class Engine:
             # Mise à jour de l'état du compte et des positions (offload MT5 → timeout 4s anti-freeze)
             state_updated = False
             try:
+                _fetch_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
                 state_updated = await asyncio.wait_for(
-                    asyncio.to_thread(self.state_manager.update_state), timeout=4.0
+                    asyncio.to_thread(self.state_manager.update_state), timeout=_fetch_timeout
                 )
             except asyncio.TimeoutError:
                 logging.warning("[Engine] ⏱️ Timeout (4s) sur update_state — état du compte inchangé ce cycle.")
@@ -558,7 +561,8 @@ class Engine:
 
             # Mise à jour du Kelly Criterion avec les trades fermés (offload MT5 → timeout 4s)
             try:
-                await asyncio.wait_for(asyncio.to_thread(self._refresh_kelly_history), timeout=4.0)
+                _fetch_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
+                await asyncio.wait_for(asyncio.to_thread(self._refresh_kelly_history), timeout=_fetch_timeout)
             except asyncio.TimeoutError:
                 logging.warning("[Engine] ⏱️ Timeout (4s) sur refresh Kelly history — historique non rafraîchi ce cycle.")
             except Exception as e:
@@ -566,9 +570,10 @@ class Engine:
 
             # Vérification du passage à minuit (Daily Summary Telegram) — offload thread → timeout 4s
             try:
+                _fetch_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
                 await asyncio.wait_for(
                     asyncio.to_thread(self._check_daily_summary),
-                    timeout=4.0
+                    timeout=_fetch_timeout
                 )
             except asyncio.TimeoutError:
                 logging.warning("[Engine] ⏱️ Timeout (4s) sur daily summary — reporté au prochain cycle.")
@@ -613,10 +618,11 @@ class Engine:
         if getattr(self.state_manager, "is_paused", False) is True:
             return
         # 1. Récupérer les données OHLCV primaire (LTF) — timeout 5s strict
+        _data_timeout = float(getattr(Config, "data_fetch_timeout", 5.0) or 5.0)
         try:
             df = await asyncio.wait_for(
                 asyncio.to_thread(self.connector.get_historical_data, symbol, self._tf_primary, 200),
-                timeout=5.0
+                timeout=_data_timeout
             )
         except asyncio.TimeoutError:
             logging.warning(f"[Engine] ⏱️ Timeout (5s) sur get_historical_data({symbol}) — symbole ignoré ce cycle.")
@@ -644,7 +650,7 @@ class Engine:
             try:
                 df_htf = await asyncio.wait_for(
                     asyncio.to_thread(self.connector.get_historical_data, symbol, self._tf_htf, 100),
-                    timeout=5.0
+                    timeout=_data_timeout
                 )
                 if df_htf is not None and len(df_htf) >= 2:
                     df_htf = df_htf.iloc[:-1].copy()
@@ -839,6 +845,21 @@ class Engine:
         except asyncio.TimeoutError:
             logging.warning(f"[Engine] ⏱️ Timeout (8s) sur compute_volume({symbol}) — signal ignoré.")
             execution_metrics.record_pretrade_rejection("VOLUME_TIMEOUT")
+            return
+
+        # 6.1 Validation Decimal exacte des contraintes de volume broker (fail-closed)
+        try:
+            validate_broker_volume_constraints(
+                volume=Decimal(str(volume)),
+                min_volume=Decimal(str(min_vol)),
+                max_volume=Decimal(str(max_vol)),
+                volume_step=Decimal(str(vol_step)),
+            )
+        except (BrokerVolumeConstraintError, InvalidOperation, ValueError, TypeError) as vol_err:
+            logging.critical(
+                f"[Engine] 🚨 REJET VOLUME FAIL-CLOSED ({symbol}) : {vol_err}"
+            )
+            execution_metrics.record_pretrade_rejection("INVALID_VOLUME_CONSTRAINTS")
             return
 
         # 7. Convertir SL/TP pips → prix absolus pour MT5
@@ -1362,9 +1383,10 @@ class Engine:
                 ):
                     # Offload au thread pour ne pas bloquer l'event loop avec les appels réseau MT5 — timeout 4s strict
                     try:
+                        _ts_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
                         await asyncio.wait_for(
                             asyncio.to_thread(self._apply_trailing_stops),
-                            timeout=4.0
+                            timeout=_ts_timeout
                         )
                     except asyncio.TimeoutError:
                         logging.warning("[Engine] ⏱️ Timeout (4s) sur trailing stop worker — modification SL ignorée ce tour.")
