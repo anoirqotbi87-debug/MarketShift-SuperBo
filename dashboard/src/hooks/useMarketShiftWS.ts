@@ -78,7 +78,7 @@ export function useMarketShiftWS() {
     // URL dynamique : suit la connexion active (bascule localhost ↔ tunnel).
     const wsUrl = getConnection().wsUrl || WS_FALLBACK;
     const apiKey = getApiKey();
-    const url = apiKey ? `${wsUrl}?api_key=${encodeURIComponent(apiKey)}` : wsUrl;
+    const url = wsUrl;
     let ws: WebSocket;
     try {
       ws = new WebSocket(url);
@@ -89,6 +89,9 @@ export function useMarketShiftWS() {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (apiKey) {
+        ws.send(JSON.stringify({ type: "auth", api_key: apiKey }));
+      }
       setConnected(true);
       retryRef.current = 0;
       // Broadcast de snapshot toutes les 2s côté serveur ; on mesure la

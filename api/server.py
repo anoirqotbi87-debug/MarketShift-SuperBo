@@ -247,26 +247,44 @@ def _minimal_ws_snapshot() -> Dict[str, Any]:
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None):
-    # Sécurisation du WebSocket par clé d'API passée en query param
+    # Sécurisation du WebSocket : priorité au premier message JSON {"type":"auth","api_key":...}
+    # (évite l'exposition de la clé dans les logs d'URL), avec repli temporaire sur query param.
     client_host = websocket.client.host if websocket.client else ""
     is_localhost = client_host in ("127.0.0.1", "localhost", "testclient")
     is_dev = Config.ENVIRONMENT.lower() in ("development", "dev", "test")
 
-    # Clé autorisée : Config.API_SECRET_KEY si définie
     valid_key = Config.API_SECRET_KEY
     if not valid_key:
         if is_dev and is_localhost:
-            # En environnement dev local sans clé configurée, autoriser l'accès avec avertissement
             logging.warning("[WebSocket] ⚠️ Clé API non configurée en mode développement local : connexion autorisée.")
+            await _ws_manager.connect(websocket)
         else:
             logging.error("[WebSocket] ⛔ Clé API non configurée : accès refusé.")
             await websocket.close(code=1008, reason="API Key not configured")
             return
-    elif not api_key or not secrets.compare_digest(api_key, valid_key):
-        await websocket.close(code=1008, reason="Invalid API Key")
-        return
-        
-    await _ws_manager.connect(websocket)
+    elif api_key is not None:
+        if not secrets.compare_digest(api_key, valid_key):
+            await websocket.close(code=1008, reason="Invalid API Key")
+            return
+        await _ws_manager.connect(websocket)
+    else:
+        await websocket.accept()
+        provided_key = None
+        try:
+            raw_auth = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+            auth_payload = json.loads(raw_auth)
+            if isinstance(auth_payload, dict) and auth_payload.get("type") == "auth":
+                provided_key = str(auth_payload.get("api_key", "") or "")
+        except Exception:
+            provided_key = None
+
+        if not provided_key or not secrets.compare_digest(provided_key, valid_key):
+            await websocket.close(code=1008, reason="Invalid API Key")
+            return
+
+        if websocket not in _ws_manager.active_connections:
+            _ws_manager.active_connections.append(websocket)
+        logging.info(f"[WebSocket] Client connecté. Total: {len(_ws_manager.active_connections)}")
     try:
         # Envoyer un snapshot immédiat à la connexion. Le calcul ne doit JAMAIS
         # laisser le client suspendu : si l'état d'engine est partiel/incohérent,
