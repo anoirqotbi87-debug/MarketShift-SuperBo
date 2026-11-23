@@ -359,9 +359,27 @@ class MetaApiConnector(IBrokerConnector):
             return None
 
     async def _async_get_historical_data(self, symbol: str, timeframe: int, num_candles: int) -> Optional[Any]:
-        # Conversion timeframe entier → chaîne MetaApi (ex: 60 → "1h")
-        tf_map = {1: "1m", 5: "5m", 15: "15m", 30: "30m", 60: "1h", 240: "4h", 1440: "1d"}
-        tf_str = tf_map.get(timeframe, "1h")
+        # Conversion timeframe entier (minutes ou constantes MT5) → chaîne MetaApi
+        tf_map = {
+            1: "1m",
+            5: "5m",
+            15: "15m",
+            30: "30m",
+            60: "1h",
+            240: "4h",
+            1440: "1d",
+            # Constantes MetaTrader5 (H1=16385/0x4001, H4=16388/0x4004, D1=16408/0x4018)
+            16385: "1h",
+            16373: "1h",
+            16388: "4h",
+            16408: "1d",
+        }
+        tf_str = tf_map.get(timeframe)
+        if tf_str is None:
+            self._logger.warning(
+                f"[MetaApi] Timeframe inconnu ({timeframe}) pour {symbol} — requête annulée."
+            )
+            return None
         end_time = datetime.datetime.now(datetime.timezone.utc)
         candles = await self._connection.get_candles(symbol, tf_str, num_candles, end_time)
         if not candles:
@@ -371,11 +389,16 @@ class MetaApiConnector(IBrokerConnector):
             df = pd.DataFrame(candles)
             df.rename(columns={
                 "time": "time",
-                "open": "Open",
-                "high": "High",
-                "low": "Low",
-                "close": "Close",
-                "tickVolume": "Volume",
+                "open": "open",
+                "high": "high",
+                "low": "low",
+                "close": "close",
+                "Open": "open",
+                "High": "high",
+                "Low": "low",
+                "Close": "close",
+                "tickVolume": "volume",
+                "Volume": "volume",
             }, inplace=True)
             return df
         except ImportError:
