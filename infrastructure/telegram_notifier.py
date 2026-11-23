@@ -8,6 +8,7 @@ import html
 import json
 import logging
 import queue
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -24,6 +25,8 @@ except ImportError:
     HAS_REQUESTS = False
 
 from infrastructure.config import Config
+
+_TELEGRAM_TOKEN_RE = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
 
 
 class TelegramNotifier:
@@ -87,6 +90,13 @@ class TelegramNotifier:
                 "[TelegramNotifier] ⚠️ TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID non configuré. "
                 "Notifications Telegram désactivées. Le trading continue normalement (Fail-Safe)."
             )
+
+    def _redact_secret(self, value: Any) -> str:
+        """Masque le token Telegram dans tout message d'erreur avant journalisation."""
+        text = str(value)
+        if self.token:
+            text = text.replace(self.token, "<REDACTED>")
+        return _TELEGRAM_TOKEN_RE.sub("bot<REDACTED>", text)
 
     @property
     def queue(self) -> queue.Queue:
@@ -200,7 +210,7 @@ class TelegramNotifier:
                     self._queue.put_nowait(payload)
                     return True
                 except Exception as e:
-                    logging.error(f"[TelegramNotifier] Erreur lors de l'éviction de file: {e}")
+                    logging.error(f"[TelegramNotifier] Erreur lors de l'éviction de file: {self._redact_secret(e)}")
                     return False
 
     async def send_message_async(self, text: str, parse_mode: str = "HTML") -> bool:
@@ -247,7 +257,7 @@ class TelegramNotifier:
             except queue.Empty:
                 continue
             except Exception as e:
-                logging.error(f"[TelegramNotifier] Erreur worker inattendue: {e}")
+                logging.error(f"[TelegramNotifier] Erreur worker inattendue: {self._redact_secret(e)}")
 
     def _send_http_request(self, url: str, data: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """
@@ -323,7 +333,7 @@ class TelegramNotifier:
             try:
                 status_code, resp_json = self._send_http_request(url, data)
             except Exception as net_err:
-                logging.warning(f"[TelegramNotifier] Erreur réseau tentative {attempt}/{max_retries}: {net_err}")
+                logging.warning(f"[TelegramNotifier] Erreur réseau tentative {attempt}/{max_retries}: {self._redact_secret(net_err)}")
                 if attempt < max_retries:
                     # Support des mocks de tests sur time.sleep et attente interruptible via _stop_event
                     if hasattr(time.sleep, "assert_called") or hasattr(time.sleep, "mock_calls"):
@@ -373,7 +383,7 @@ class TelegramNotifier:
             # Autres erreurs de transmission ou serveur (5xx, etc.)
             logging.warning(
                 f"[TelegramNotifier] Échec tentative {attempt}/{max_retries} "
-                f"(HTTP {status_code}: {resp_json.get('description', 'Erreur inconnue')})"
+                f"(HTTP {status_code}: {self._redact_secret(resp_json.get('description', 'Erreur inconnue'))})"
             )
             if attempt < max_retries:
                 if hasattr(time.sleep, "assert_called") or hasattr(time.sleep, "mock_calls"):

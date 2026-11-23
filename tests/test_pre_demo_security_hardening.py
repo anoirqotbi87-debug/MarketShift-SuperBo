@@ -332,3 +332,29 @@ def test_max_concurrent_trades_config_and_engine_wiring():
 
     eng_src = Path("application/engine.py").read_text(encoding="utf-8")
     assert 'getattr(Config, "MAX_CONCURRENT_TRADES"' in eng_src
+
+
+def test_telegram_notifier_redacts_bot_token_in_network_error_logs(caplog):
+    """Vérifie que TelegramNotifier masque le bot token dans les logs d'erreur réseau/urllib3."""
+    import logging
+    from infrastructure.telegram_notifier import TelegramNotifier
+
+    fake_token = "987654321:AAFakeSecretToken_DoNotLeak123"
+    notifier = TelegramNotifier(bot_token=fake_token, chat_id="123456", auto_start=False)
+    notifier._running = True
+
+    def _boom(url, data):
+        raise ConnectionError(
+            f"HTTPSConnectionPool(host='api.telegram.org', port=443): "
+            f"Max retries exceeded with url: /bot{fake_token}/sendMessage (Caused by NameResolutionError)"
+        )
+
+    with caplog.at_level(logging.WARNING):
+        with patch.object(notifier, "_send_http_request", side_effect=_boom), patch("time.sleep"):
+            notifier._dispatch_with_retry(
+                f"https://api.telegram.org/bot{fake_token}/sendMessage",
+                {"text": "ping", "parse_mode": "HTML"},
+            )
+
+    assert fake_token not in caplog.text
+    assert "bot<REDACTED>/sendMessage" in caplog.text
