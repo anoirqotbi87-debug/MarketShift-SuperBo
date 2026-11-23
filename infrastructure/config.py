@@ -50,6 +50,7 @@ class AppConfig(BaseSettings):
     # ── ML ────────────────────────────────────────────────────────────────────
     # Seuil calibré à 58% (cohérent avec l'accuracy modèle ~62.7%), borné dans [0.58, 0.95].
     # Overridable par symbole via ML_CONFIDENCE_THRESHOLD_EURUSD=0.65 dans .env
+    KELLY_MIN_RISK_PCT: float = Field(default=0.0, ge=0.0, le=0.02, description="Plancher risqué de Kelly (défaut 0.0 = pas de trade si Kelly <= 0)")
     ML_CONFIDENCE_THRESHOLD: float = Field(0.58, ge=0.58, le=0.95, description="Seuil minimal de confiance ML borné entre 0.58 et 0.95")
     ML_MIN_ACCURACY: float = Field(0.55, ge=0.0, le=1.0, description="Accuracy minimale requise pour valider un ré-entraînement ML")
     ML_MIN_SAMPLES: int = Field(10000, ge=100, description="Nombre minimal de barres requises pour valider un ré-entraînement ML")

@@ -26,13 +26,31 @@ class PositionSizer:
     DEFAULT_RR_RATIO = 1.5      # Risk/Reward par défaut
     MIN_VOLUME = 0.01           # Volume minimum (micro-lot)
     MAX_RISK_PCT = 0.02         # Max 2% du capital par trade
+    DEFAULT_MIN_RISK_PCT = 0.0  # Défaut sûr : 0.0 (aucun trade si Kelly <= 0)
     MIN_HISTORY_TRADES = 20     # Nombre minimum de trades pour calculer le Kelly
 
-    def __init__(self, db_session=None):
+    def __init__(self, db_session=None, min_risk_pct: Optional[float] = None):
+        """
+        Initialise le PositionSizer.
+
+        Args:
+            db_session: Session SQLAlchemy optionnelle.
+            min_risk_pct: Plancher de risque configurable (paramètre risqué).
+                Défaut : 0.0 (ou Config.KELLY_MIN_RISK_PCT) — aucun trade n'est pris
+                lorsque la fraction de Kelly est <= 0. Définir une valeur > 0 force un
+                risque minimal par trade même sans edge statistique positif.
+        """
         self._trade_history: List[dict] = []
         self._win_rate: float = self.DEFAULT_WIN_RATE
         self._rr_ratio: float = self.DEFAULT_RR_RATIO
         self.db = db_session
+        if min_risk_pct is None:
+            try:
+                from infrastructure.config import Config
+                min_risk_pct = float(getattr(Config, "KELLY_MIN_RISK_PCT", self.DEFAULT_MIN_RISK_PCT))
+            except Exception:
+                min_risk_pct = self.DEFAULT_MIN_RISK_PCT
+        self.min_risk_pct: float = max(0.0, min(float(min_risk_pct), self.MAX_RISK_PCT))
         logging.info("[PositionSizer] Initialisé avec Kelly Fractionnaire (25%)")
         
         if self.db:
@@ -105,7 +123,11 @@ class PositionSizer:
     def compute_kelly_fraction(self) -> float:
         """
         Calcule la fraction de Kelly optimale.
+
         Retourne la fraction du capital à risquer (ex: 0.015 = 1.5%).
+        Le plancher `self.min_risk_pct` (paramètre risqué, défaut 0.0) contrôle le risque
+        minimal appliqué lorsque `raw_kelly <= 0` : à 0.0, aucun trade n'est autorisé
+        sans edge positif (compute_volume retourne 0.0).
         """
         p = self._win_rate
         q = 1.0 - p
@@ -122,9 +144,8 @@ class PositionSizer:
         raw_kelly = max(0.0, raw_kelly)  # Ne jamais être négatif
 
         fractional_kelly = raw_kelly * self.KELLY_FRACTION
-        
-        # --- NOUVEAU: Plancher de 1% pour forcer le trading actif ---
-        capped_kelly = min(max(fractional_kelly, 0.01), self.MAX_RISK_PCT)
+
+        capped_kelly = min(max(fractional_kelly, self.min_risk_pct), self.MAX_RISK_PCT)
 
         logging.info(
             f"[PositionSizer] Kelly brut={raw_kelly:.3f} | "
@@ -158,6 +179,11 @@ class PositionSizer:
         from decimal import Decimal, ROUND_DOWN
         
         kelly_pct = Decimal(str(self.compute_kelly_fraction()))
+        if kelly_pct <= Decimal('0'):
+            logging.info(
+                f"[PositionSizer] Signal={signal.source} | Kelly <= 0 (0.0%) : aucun trade autorisé (volume=0.0)."
+            )
+            return 0.0
         # Si la balance renvoyée par le courtier est 0.0, on utilise l'équité
         base_capital = account.balance if account.balance > 0 else account.equity
         balance = Decimal(str(base_capital))
