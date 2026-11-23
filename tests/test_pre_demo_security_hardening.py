@@ -386,3 +386,20 @@ def test_settings_endpoint_exposes_and_validates_max_concurrent_trades(client):
         res_get = client.get("/settings", headers=headers)
         assert res_get.status_code == 200
         assert res_get.json()["max_concurrent_trades"] == 6
+
+
+def test_websocket_accepts_first_message_auth_and_rejects_invalid_key(client):
+    """Le WebSocket doit accepter l'auth par 1er message JSON (sans query string) et rejeter les clés invalides."""
+    from starlette.websockets import WebSocketDisconnect
+
+    secret = "prod_api_key_strict_32_characters_ok"
+    with patch.object(Config, "API_SECRET_KEY", secret):
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "auth", "api_key": secret})
+            snapshot = ws.receive_json()
+            assert snapshot.get("type") == "snapshot"
+
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws") as ws_bad:
+                ws_bad.send_json({"type": "auth", "api_key": "wrong_key"})
+                ws_bad.receive_json()
