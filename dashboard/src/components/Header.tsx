@@ -68,8 +68,13 @@ export default function Header({
     }
   };
 
-  const brokerLabel =
-    account?.broker === "XM" ? "XMGlobal-MT5" : account?.broker === "EXNESS" ? "Exness-MT5" : (account?.server || "—");
+  const brokerLabel = !connected
+    ? "Non connecté"
+    : account?.broker === "XM"
+      ? "XMGlobal-MT5"
+      : account?.broker === "EXNESS"
+        ? "Exness-MT5"
+        : (account?.server || "—");
 
   return (
     <header className="card relative z-40 flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
@@ -88,9 +93,9 @@ export default function Header({
           <Activity className="h-5 w-5 text-emerald-400" />
         </div>
         <div>
-          <h1 className="text-sm font-semibold tracking-wide text-zinc-100">
-            MarketShift
-            <span className="ml-2 rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
+          <h1 className="flex items-center gap-2 whitespace-nowrap text-sm font-semibold tracking-wide text-zinc-100">
+            <span>MarketShift</span>
+            <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
               {title ?? "SUPERBOT"}
             </span>
           </h1>
@@ -117,11 +122,11 @@ export default function Header({
       </div>
 
       {/* Indicateurs système & Menu Déroulant Univers Symboles */}
-      <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-zinc-400">
-        <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1">
+      <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 text-[11px] font-mono text-zinc-400">
+        <span className="whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1">
           Broker : <span className="text-zinc-200">{brokerLabel}</span>
         </span>
-        <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1">
+        <span className="whitespace-nowrap rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1">
           Latence : <span className="text-cyan-300">{snapshot.executionMetrics?.avg_routing_latency_ms ? `${Math.round(snapshot.executionMetrics.avg_routing_latency_ms)}ms` : "—"}</span>
         </span>
         {killSwitch && (
@@ -154,7 +159,7 @@ export default function Header({
           <button
             type="button"
             onClick={onOpenSymbols}
-            className="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-mono text-zinc-300 hover:border-cyan-700 hover:bg-zinc-800 hover:text-cyan-300 transition"
+            className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-mono text-zinc-300 hover:border-cyan-700 hover:bg-zinc-800 hover:text-cyan-300 transition"
             title="Ouvrir l'Univers Symboles (Gestion complète)"
           >
             <Globe className="h-3 w-3 text-cyan-400" />

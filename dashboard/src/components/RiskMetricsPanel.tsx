@@ -21,6 +21,7 @@ import { resetExecutionMetrics } from "@/lib/api";
 interface RiskMetricsPanelProps {
   snapshot: WsSnapshot;
   equityCurve: EquityPoint[];
+  maxConcurrentTrades?: number;
 }
 
 /** Métadonnées explicatives pour chaque règle de rejet RTS 6 / PreTrade */
@@ -74,8 +75,8 @@ const REJECTION_DESCRIPTIONS: Record<
     severity: "info",
   },
   MAX_GLOBAL_EXPOSURE: {
-    label: "Exposition Globale Plafonnée (Max 2)",
-    description: "Plafond institutionnel de 2 trades simultanés atteint sur l'ensemble du portefeuille.",
+    label: "Exposition Globale Plafonnée",
+    description: "Plafond configuré de trades simultanés atteint sur l'ensemble du portefeuille.",
     severity: "info",
   },
   SPREAD_EXCEEDS_SL: {
@@ -91,7 +92,7 @@ const REJECTION_DESCRIPTIONS: Record<
 };
 
 /** Surveillance de risque institutionnelle temps réel et audit RTS 6 (MiFID II). */
-export default function RiskMetricsPanel({ snapshot, equityCurve }: RiskMetricsPanelProps) {
+export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentTrades }: RiskMetricsPanelProps) {
   const { account, positions, executionMetrics } = snapshot;
   const [resetting, setResetting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -200,7 +201,8 @@ export default function RiskMetricsPanel({ snapshot, equityCurve }: RiskMetricsP
     return Array.from(keys)
       .map((code) => {
         const count = rejectionsByReason[code] ?? 0;
-        const meta = REJECTION_DESCRIPTIONS[code] ?? {
+        const baseMeta = REJECTION_DESCRIPTIONS[code];
+            const meta = code === 'MAX_GLOBAL_EXPOSURE' && maxConcurrentTrades ? { ...baseMeta, label: `Exposition Globale Plafonnée (Max ${maxConcurrentTrades})`, description: `Plafond configuré de ${maxConcurrentTrades} trades simultanés atteint sur l'ensemble du portefeuille.` } : baseMeta ?? {
           label: code.replace(/_/g, " "),
           description: "Règle de filtrage interne personnalisée.",
           severity: "warning" as const,
