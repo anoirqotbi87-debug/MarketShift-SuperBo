@@ -1468,10 +1468,11 @@ class Engine:
                 _t_start = time.perf_counter()
                 
                 # Exécution (offload au ThreadPool pour ne pas bloquer ce worker si MT5 est lent) — timeout 4s strict
+                _exec_timeout = float(getattr(Config, "order_execution_timeout", 4.0) or 4.0)
                 try:
                     result = await asyncio.wait_for(
                         asyncio.to_thread(self._execute_order_with_pause_gate, payload),
-                        timeout=4.0
+                        timeout=_exec_timeout
                     )
                 except asyncio.TimeoutError:
                     _latency_ms = (time.perf_counter() - _t_start) * 1000.0
@@ -1505,8 +1506,8 @@ class Engine:
                     if 'ticket' in result:
                         self._known_position_tickets.add(result['ticket'])
                     logging.info(
-                        f"[Engine] ✅ Ordre exécuté ! Ticket: {result['ticket']} | "
-                        f"Prix: {result['price']} | Volume: {result['volume']} | Latence: {_latency_ms:.1f}ms"
+                        f"[Engine] ✅ Ordre exécuté ! Ticket: {result.get('ticket')} | "
+                        f"Prix: {_exec_price} | Volume: {result.get('volume', payload.get('volume'))} | Latence: {_latency_ms:.1f}ms"
                     )
 
                     # Trace d'Audit MiFID II

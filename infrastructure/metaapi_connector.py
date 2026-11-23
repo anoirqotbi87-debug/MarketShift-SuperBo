@@ -304,11 +304,13 @@ class MetaApiConnector(IBrokerConnector):
                 pass  # Métriques non bloquantes
 
         if result:
+            exec_price = float(result.get("openPrice") or result.get("price") or 0.0)
             return {
-                "ticket": result.get("positionId"),
+                "ticket": result.get("positionId") or result.get("orderId"),
                 "symbol": symbol,
                 "order_type": order_type.value,
                 "volume": volume,
+                "price": exec_price,
                 "sl": sl,
                 "tp": tp,
                 "latency_ms": latency_ms,
