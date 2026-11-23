@@ -247,11 +247,16 @@ def _minimal_ws_snapshot() -> Dict[str, Any]:
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None):
-    # Sécurisation du WebSocket : priorité au premier message JSON {"type":"auth","api_key":...}
-    # (évite l'exposition de la clé dans les logs d'URL), avec repli temporaire sur query param.
+    # Sécurisation du WebSocket :
+    # 1) Header d'upgrade X-API-Key ou Sec-WebSocket-Protocol
+    # 2) Premier message JSON {"type":"auth","api_key":...}
+    # 3) Query param ?api_key= (déprécié, conservé pour compatibilité avec warning log)
     client_host = websocket.client.host if websocket.client else ""
     is_localhost = client_host in ("127.0.0.1", "localhost", "testclient")
     is_dev = Config.ENVIRONMENT.lower() in ("development", "dev", "test")
+
+    header_api_key = websocket.headers.get("x-api-key")
+    raw_ws_proto = websocket.headers.get("sec-websocket-protocol")
 
     valid_key = Config.API_SECRET_KEY
     if not valid_key:
@@ -262,7 +267,37 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             logging.error("[WebSocket] ⛔ Clé API non configurée : accès refusé.")
             await websocket.close(code=1008, reason="API Key not configured")
             return
+    elif header_api_key is not None:
+        if not secrets.compare_digest(header_api_key, valid_key):
+            await websocket.close(code=1008, reason="Invalid API Key")
+            return
+        await _ws_manager.connect(websocket)
+    elif raw_ws_proto is not None:
+        tokens = [t.strip() for t in raw_ws_proto.split(",") if t.strip()]
+        matched = False
+        chosen_subprotocol = None
+        for tok in tokens:
+            candidate = tok
+            if tok.startswith("api-key."):
+                candidate = tok[len("api-key."):]
+            elif tok.startswith("bearer."):
+                candidate = tok[len("bearer."):]
+            if secrets.compare_digest(candidate, valid_key):
+                matched = True
+            elif chosen_subprotocol is None:
+                chosen_subprotocol = tok
+        if not matched:
+            await websocket.close(code=1008, reason="Invalid API Key")
+            return
+        await websocket.accept(subprotocol=chosen_subprotocol)
+        if websocket not in _ws_manager.active_connections:
+            _ws_manager.active_connections.append(websocket)
+        logging.info(f"[WebSocket] Client connecté via Sec-WebSocket-Protocol. Total: {len(_ws_manager.active_connections)}")
     elif api_key is not None:
+        logging.warning(
+            "[WebSocket] ⚠️ Authentification via query param ?api_key= dépréciée : "
+            "utilisez le header X-API-Key, Sec-WebSocket-Protocol ou le premier message JSON auth."
+        )
         if not secrets.compare_digest(api_key, valid_key):
             await websocket.close(code=1008, reason="Invalid API Key")
             return
