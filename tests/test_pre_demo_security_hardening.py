@@ -170,6 +170,15 @@ def test_cors_blocks_unlisted_vercel_subdomain_and_allows_official_dashboard(cli
     )
     assert res_ok.headers.get("access-control-allow-origin") == "https://marketshift-superbo.vercel.app"
 
+    res_prod = client.options(
+        "/status",
+        headers={
+            "Origin": "https://dashboard-two-psi-24.vercel.app",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert res_prod.headers.get("access-control-allow-origin") == "https://dashboard-two-psi-24.vercel.app"
+
 
 # ── 5. Verrouillage _apply_trailing_stops() ──────────────────────────────────
 
