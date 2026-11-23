@@ -240,21 +240,32 @@ def test_exness_trial_server_recognized_as_demo_and_real_rejected():
 
 
 def test_mt5_get_positions_resolves_broker_alias_before_query():
-    """get_positions('US30') doit résoudre l'alias broker (ex: 'US30m') avant mt5.positions_get()."""
+    """get_positions('US30') doit utiliser le vrai resolve_symbol() (cache hit + cache miss sans deadlock)."""
     from infrastructure import mt5_connector as mt5_mod
 
     fake_mt5 = MagicMock()
     fake_mt5.initialize.return_value = True
     fake_mt5.positions_get.return_value = ()
+    fake_mt5.symbol_info.side_effect = lambda s: SimpleNamespace(name=s) if s == "US30m" else None
+    fake_mt5.symbol_select.return_value = True
 
     conn = mt5_mod.MT5Connector(login=123, password="pwd", server="Exness-MT5Trial16")
     conn.connected = True
-    conn._resolve_symbol = MagicMock(return_value="US30m")
 
+    # 1. Cache miss : appelle réellement resolve_symbol() (qui acquiert self._lock) sans deadlock
     with patch.object(mt5_mod, "mt5", fake_mt5):
-        res = conn.get_positions(symbol="US30")
+        res_miss = conn.get_positions(symbol="US30")
 
-    assert res == []
+    assert res_miss == []
+    assert conn._resolved_symbols.get("US30") == "US30m"
+    fake_mt5.positions_get.assert_called_once_with(symbol="US30m")
+
+    # 2. Cache hit : réutilise le cache _resolved_symbols
+    fake_mt5.positions_get.reset_mock()
+    with patch.object(mt5_mod, "mt5", fake_mt5):
+        res_hit = conn.get_positions(symbol="US30")
+
+    assert res_hit == []
     fake_mt5.positions_get.assert_called_once_with(symbol="US30m")
 
 
