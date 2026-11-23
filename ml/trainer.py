@@ -32,37 +32,52 @@ import numpy as np
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "..", "models")
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-def _run_isolated_training(symbols: list):
-    """Exécuté dans un processus fantôme totalement séparé (Zero-Latency pour le bot)."""
+def _run_isolated_training(symbols: list, connector=None) -> dict:
+    """
+    Exécuté dans un processus isolé ou appelé directement avec un connecteur injecté.
+    Portable Linux/Docker : utilise le connecteur injecté (BrokerRouter / MetaApi / MT5)
+    ou résout le connecteur actif via create_connector_from_config(Config).
+    Retourne un dictionnaire de statut explicite (ex: {"status": "no_data_source"}).
+    """
     import logging
-    from infrastructure.mt5_connector import MT5Connector
-    
-    # Configure un logger basique pour ce processus isolé
+    from infrastructure.config import Config
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - [ML-Worker] %(message)s")
     logging.info("[ML-Worker] Démarrage du processus d'entraînement ML isolé (CPU intensif)...")
-    
-    from infrastructure.config import Config
-    
-    try:
-        xm_login = int(Config.XM_LOGIN) if Config.XM_LOGIN else 0
-    except ValueError:
-        xm_login = 0
 
-    connector = MT5Connector(xm_login, Config.XM_PASSWORD, Config.XM_SERVER)
-    if not connector.connect():
-        logging.error("[ML-Worker] Échec connexion MT5. Annulation.")
-        return
-        
-    # On instancie un trainer jetable juste pour la collecte et l'entraînement
-    trainer = MLTrainer()
-    trainer._connector = connector
+    owns_connector = False
+    if connector is None:
+        try:
+            from infrastructure.broker_router import create_connector_from_config
+            connector = create_connector_from_config(Config)
+            owns_connector = True
+        except Exception as exc:
+            logging.error(f"[ML-Worker] Aucune source de données disponible : {exc}")
+            return {"status": "no_data_source", "reason": str(exc)}
+
+    if connector is None:
+        logging.warning("[ML-Worker] Connecteur de données introuvable (status=no_data_source).")
+        return {"status": "no_data_source", "reason": "Aucun connecteur de données configuré."}
+
+    if owns_connector or not getattr(connector, "connected", False):
+        if not connector.connect():
+            logging.error("[ML-Worker] Échec connexion à la source de données (status=no_data_source).")
+            return {"status": "no_data_source", "reason": "Échec de connexion au connecteur de données."}
+
+    trainer = MLTrainer(connector=connector)
     trainer._symbols = symbols
-    
-    # Ce processus prendra 100% de CPU mais ne bloquera pas le Main Process
-    trainer._collect_and_train()
-    
-    connector.disconnect()
-    logging.info("[ML-Worker] Entraînement terminé, processus fantôme détruit.")
+
+    try:
+        result = trainer._collect_and_train()
+    finally:
+        if owns_connector and hasattr(connector, "disconnect"):
+            try:
+                connector.disconnect()
+            except Exception:
+                pass
+
+    logging.info(f"[ML-Worker] Entraînement terminé (status={result.get('status')}).")
+    return result
 
 
 try:
@@ -114,7 +129,10 @@ class MLTrainer:
         'adx', 'bb_width'
     ]
 
-    def __init__(self):
+    def __init__(self, connector=None):
+        self._connector = connector
+        self._symbols: list = []
+        self._last_train_status: Optional[str] = None
         self._xgb_model: Optional[object] = None
         self._lstm_model: Optional[object] = None
         self._scaler: Optional[object] = None
@@ -172,6 +190,7 @@ class MLTrainer:
         """Lance le thread superviseur de ré-entraînement automatique."""
         if not ML_AVAILABLE:
             return
+        self._connector = connector
         self._running = True
         self._symbols = symbols
         self._retrain_thread = threading.Thread(
@@ -230,27 +249,42 @@ class MLTrainer:
             # Check léger toutes les 10 secondes
             time.sleep(10)
 
-    def _collect_and_train(self) -> None:
-        """Collecte les données depuis MT5 et lance l'entraînement."""
+    def _collect_and_train(self) -> dict:
+        """Collecte les données depuis le connecteur injecté (portable Linux/Windows) et lance l'entraînement."""
+        if self._connector is None:
+            self._last_train_status = "no_data_source"
+            logging.warning("[MLTrainer] Aucun connecteur de données disponible (status=no_data_source).")
+            return {"status": "no_data_source", "reason": "Aucun connecteur de données injecté."}
+
         try:
-            import MetaTrader5 as mt5
+            try:
+                import MetaTrader5 as mt5
+                tf_m5 = mt5.TIMEFRAME_M5
+            except ImportError:
+                tf_m5 = 5
+
             all_dfs = []
             for symbol in self._symbols:
-                # Récupérer 5000 bougies M15 par symbole pour de meilleures fondations statistiques
-                df = self._connector.get_historical_data(symbol, mt5.TIMEFRAME_M5, 5000)
+                df = self._connector.get_historical_data(symbol, tf_m5, 5000)
                 if df is not None and len(df) > self.MIN_SAMPLES_TO_TRAIN:
+                    df = df.copy()
                     df['symbol'] = symbol
                     all_dfs.append(df)
 
             if not all_dfs:
-                logging.warning("[MLTrainer] Pas assez de données pour entraîner.")
-                return
+                self._last_train_status = "no_data_source"
+                logging.warning("[MLTrainer] Pas assez de données pour entraîner (status=no_data_source).")
+                return {"status": "no_data_source", "reason": "Données historiques insuffisantes."}
 
             combined_df = pd.concat(all_dfs, ignore_index=True)
             self.train(combined_df)
+            self._last_train_status = "completed"
+            return {"status": "completed", "samples": len(combined_df)}
 
         except Exception as e:
+            self._last_train_status = "error"
             logging.error(f"[MLTrainer] Erreur lors du ré-entraînement: {e}")
+            return {"status": "error", "reason": str(e)}
 
     def _build_features(self, df: 'pd.DataFrame') -> 'pd.DataFrame':
         """
