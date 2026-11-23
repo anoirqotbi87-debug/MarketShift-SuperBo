@@ -68,3 +68,8 @@ ui/.vite/
 # OS
 .DS_Store
 Thumbs.db
+
+# Checkpoints ML (PyTorch / Keras)
+*.pt
+*.pth
+*.keras
