@@ -18,7 +18,11 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    setProfile(getConnection());
+    const conn = getConnection();
+    setProfile(conn);
+    if (conn.label === "Tunnel personnalisé") {
+      setTunnelUrl(conn.apiUrl);
+    }
     setApiKeyInput(getApiKey());
   }, []);
 
@@ -28,6 +32,9 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
     setOpen(false);
     setMsg(`Connexion basculée vers ${p.apiUrl}`);
     setTimeout(() => setMsg(null), 3000);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("marketshift:connection-changed"));
+    }
     // Force la reconnexion WS immédiate vers la nouvelle URL.
     setTimeout(onReconnect, 150);
   };
@@ -52,8 +59,11 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div className="absolute right-0 z-50 mt-2 w-80 rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-zinc-400">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-zinc-400">
               Connexion hybride
+            </p>
+            <p className="mb-2 truncate font-mono text-[10px] text-cyan-400/90" title={profile.apiUrl}>
+              Actif : {profile.apiUrl}
             </p>
 
             <div className="space-y-1.5">
@@ -88,7 +98,11 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
                   onClick={() => {
                     const cleaned = tunnelUrl.trim().replace(/\/$/, "");
                     if (!/^https?:\/\//.test(cleaned)) {
-                      setMsg("URL invalide (doit commencer par http(s).");
+                      setMsg("URL invalide (doit commencer par http(s)).");
+                      return;
+                    }
+                    if (cleaned.includes("vercel.app")) {
+                      setMsg("Colle l'URL du tunnel (trycloudflare.com), pas l'URL Vercel.");
                       return;
                     }
                     const wsUrl = cleaned.replace(/^http/, "ws").replace(/\/+$/, "");

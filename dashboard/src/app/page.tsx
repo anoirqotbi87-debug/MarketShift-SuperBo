@@ -120,11 +120,16 @@ export default function DashboardPage() {
 
     load();
     const id = setInterval(load, POLL_MS);
+    const handleConnChange = () => {
+      load();
+    };
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("marketshift:connection-changed", handleConnChange);
     return () => {
       cancelled = true;
       clearInterval(id);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("marketshift:connection-changed", handleConnChange);
     };
   }, []);
 
