@@ -38,6 +38,7 @@ class AppConfig(BaseSettings):
     # ── ATR SL/TP Multipliers ────────────────────────────────────────────────
     ATR_SL_MULTIPLIER: float = Field(1.5, ge=0.1)
     ATR_TP_MULTIPLIER: float = Field(2.5, ge=0.1)
+    MAX_CONCURRENT_TRADES: int = Field(2, ge=1, le=10, description="Nombre maximal de trades simultanés ouverts par le bot")
 
     # ── Trading Modes & Multi-Timeframe (MTF) ────────────────────────────────
     TRADING_MODE: str = Field("MTF_H1_M5", description="Mode actif: SCALPING_M5, DAYTRADING_M15, MTF_H1_M5, SWING_H1")

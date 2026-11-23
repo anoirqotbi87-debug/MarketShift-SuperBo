@@ -757,10 +757,11 @@ class Engine:
             execution_metrics.record_pretrade_rejection("PYRAMIDING_BLOCKED")
             return
             
-        # --- Limite d'Exposition Globale (Max 2 trades simultanés) ---
+        # --- Limite d'Exposition Globale (configurable via MAX_CONCURRENT_TRADES, défaut 2) ---
+        max_concurrent = max(1, int(getattr(Config, "MAX_CONCURRENT_TRADES", 2) or 2))
         bot_positions = [p for p in self.state_manager.positions if getattr(p, 'magic', 0) != 0]
-        if len(bot_positions) >= 2:
-            logging.info(f"[Engine] 🛡️ Rejet: Limite d'exposition globale atteinte (Max 2 trades simultanés).")
+        if len(bot_positions) >= max_concurrent:
+            logging.info(f"[Engine] 🛡️ Rejet: Limite d'exposition globale atteinte (Max {max_concurrent} trades simultanés).")
             execution_metrics.record_pretrade_rejection("MAX_GLOBAL_EXPOSURE")
             return
 
