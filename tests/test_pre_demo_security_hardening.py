@@ -290,3 +290,28 @@ def test_metaapi_execute_order_returns_price_key():
     assert res is not None
     assert res["ticket"] == "998877"
     assert res["price"] == 1.0985
+
+
+def test_engine_wires_decimal_volume_validator_and_dynamic_data_fetch_timeout():
+    """Vérifie le câblage de core.volume_validator et Config.data_fetch_timeout dans application/engine.py."""
+    from pathlib import Path
+    src = Path("application/engine.py").read_text(encoding="utf-8")
+    assert "validate_broker_volume_constraints(" in src
+    assert "INVALID_VOLUME_CONSTRAINTS" in src
+    assert 'getattr(Config, "data_fetch_timeout"' in src
+    assert "timeout=5.0" not in src
+    assert "timeout=4.0" not in src
+
+
+def test_ml_trainer_scaler_property_single_locked_definition():
+    """Vérifie que ml/trainer.py ne définit qu'une seule propriété scaler (protégée par self._lock)."""
+    from pathlib import Path
+    src = Path("ml/trainer.py").read_text(encoding="utf-8")
+    assert src.count("def scaler(self)") == 1
+
+
+def test_no_deprecated_utcnow_in_hardened_modules():
+    """Vérifie l'absence de datetime.datetime.utcnow() dans api/server.py, metaapi_connector.py et audit_trail.py."""
+    from pathlib import Path
+    for rel in ("api/server.py", "infrastructure/metaapi_connector.py", "utils/audit_trail.py"):
+        assert "datetime.datetime.utcnow()" not in Path(rel).read_text(encoding="utf-8")

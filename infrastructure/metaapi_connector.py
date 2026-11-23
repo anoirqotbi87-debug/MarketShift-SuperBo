@@ -362,7 +362,7 @@ class MetaApiConnector(IBrokerConnector):
         # Conversion timeframe entier → chaîne MetaApi (ex: 60 → "1h")
         tf_map = {1: "1m", 5: "5m", 15: "15m", 30: "30m", 60: "1h", 240: "4h", 1440: "1d"}
         tf_str = tf_map.get(timeframe, "1h")
-        end_time = datetime.datetime.utcnow()
+        end_time = datetime.datetime.now(datetime.timezone.utc)
         candles = await self._connection.get_candles(symbol, tf_str, num_candles, end_time)
         if not candles:
             return None

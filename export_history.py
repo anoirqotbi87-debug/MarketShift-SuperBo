@@ -9,7 +9,7 @@ def export_mt5_data_to_csv(symbol="EURUSD", timeframe=mt5.TIMEFRAME_M15, num_bar
     
     # Charger les identifiants depuis .env
     load_dotenv()
-    login = int(os.getenv("XM_LOGIN", 0))
+    login = int(os.getenv("XM_LOGIN", "0") or "0")
     password = os.getenv("XM_PASSWORD", "")
     server = os.getenv("XM_SERVER", "")
 
