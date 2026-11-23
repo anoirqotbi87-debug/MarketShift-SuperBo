@@ -274,7 +274,7 @@ def test_metaapi_execute_order_returns_price_key():
     conn._connection = fake_rpc
 
     res = asyncio.run(
-        conn._async_execute_order("EURUSD", OrderType.BUY, 0.05, sl=1.0950, tp=1.1050)
+        conn._async_execute_order("EURUSD", OrderType.BUY, 0.05, 1.0950, 1.1050, 0, "")
     )
     assert res is not None
     assert res["ticket"] == "998877"
