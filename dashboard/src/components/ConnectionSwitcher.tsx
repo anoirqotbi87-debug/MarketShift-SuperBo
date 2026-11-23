@@ -57,11 +57,21 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 z-50 mt-2 w-80 rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl">
-            <p className="mb-1 text-xs font-semibold uppercase tracking-widest text-zinc-400">
-              Connexion hybride
-            </p>
+          <div className="fixed inset-0 z-40 bg-black/60 sm:bg-transparent" onClick={() => setOpen(false)} />
+          <div className="fixed inset-x-3 top-16 z-50 max-h-[82vh] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:max-h-none sm:w-80 sm:overflow-visible">
+            <div className="mb-1 flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
+                Connexion hybride
+              </p>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 sm:hidden"
+                aria-label="Fermer"
+              >
+                ✕
+              </button>
+            </div>
             <p className="mb-2 truncate font-mono text-[10px] text-cyan-400/90" title={profile.apiUrl}>
               Actif : {profile.apiUrl}
             </p>
