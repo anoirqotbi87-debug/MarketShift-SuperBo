@@ -221,7 +221,11 @@ export default function MlEngineView() {
             </span>
           </div>
           <div className="h-44 w-full">
-            {mounted ? (
+            {mounted && latencyHistory.length === 0 ? (
+              <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-zinc-800 font-mono text-[11px] text-zinc-500">
+                En attente de mesures d&apos;inférence ML…
+              </div>
+            ) : mounted ? (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={latencyHistory} margin={{ top: 5, right: 0, left: -24, bottom: 0 }}>
                   <defs>
@@ -268,7 +272,7 @@ export default function MlEngineView() {
                   <YAxis type="category" dataKey="feature" stroke="#71717a" fontSize={9} tickLine={false} width={90} />
                   <Tooltip
                     contentStyle={{ backgroundColor: "#101012", borderColor: "#27272a", fontSize: "11px" }}
-                    formatter={(v) => [`${Math.round(Number(v) * 1000) / 10}%`, "Importance"]}
+                    formatter={(v) => [`${Number(v).toFixed(1)}%`, "Importance"]}
                   />
                   <Bar dataKey="importance" radius={[0, 4, 4, 0]}>
                     {features.map((f, i) => (
@@ -342,23 +346,29 @@ function PredictionCard({ prediction }: { prediction: PredictResponse }) {
   );
 }
 
+function toPct(val: unknown): number {
+  const n = Number(val) || 0;
+  return n <= 1 ? Math.round(n * 1000) / 10 : Math.round(n * 10) / 10;
+}
+
 function normalizeFeatures(raw: unknown): Array<{ feature: string; importance: number }> {
-  if (!raw) return mockFeatures();
+  if (!raw) return mockFeatures().map((m) => ({ ...m, importance: toPct(m.importance) }));
   if (Array.isArray(raw)) {
-    return raw.map((item) => ({
+    const arr = raw.map((item) => ({
       feature: typeof item === "object" && item !== null && "feature" in item ? String(item.feature) : String(item),
-      importance: typeof item === "object" && item !== null && "importance" in item ? Number(item.importance) || 0 : 0,
+      importance: typeof item === "object" && item !== null && "importance" in item ? toPct(item.importance) : 0,
     }));
+    return arr.length > 0 ? arr : mockFeatures().map((m) => ({ ...m, importance: toPct(m.importance) }));
   }
   if (typeof raw === "object") {
     const entries = Object.entries(raw as Record<string, unknown>);
-    if (entries.length === 0) return mockFeatures();
+    if (entries.length === 0) return mockFeatures().map((m) => ({ ...m, importance: toPct(m.importance) }));
     return entries.map(([feature, val]) => ({
       feature: String(feature),
-      importance: Number(val) || 0,
+      importance: toPct(val),
     }));
   }
-  return mockFeatures();
+  return mockFeatures().map((m) => ({ ...m, importance: toPct(m.importance) }));
 }
 
 function mockFeatures() {
