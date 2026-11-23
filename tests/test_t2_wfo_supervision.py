@@ -1,0 +1,123 @@
+"""
+Tests T2 — WFO sûr en mode supervision et suppression du fallback aléatoire (R1-OPT, R1-RND).
+"""
+
+from unittest.mock import MagicMock, patch
+
+import numpy as np
+import pandas as pd
+from fastapi.testclient import TestClient
+
+from api.server import _runtime_settings, app
+from infrastructure.config import Config
+from monitoring.surveillance_agent import (
+    SurveillanceAgent,
+    get_pending_wfo_proposal,
+    set_pending_wfo_proposal,
+)
+from optimization.auto_optimizer import OptimizationJobManager
+
+
+def _make_ohlcv(n: int = 80) -> pd.DataFrame:
+    prices = np.linspace(1.1000, 1.1080, n)
+    return pd.DataFrame({
+        "open": prices - 0.0002,
+        "high": prices + 0.0005,
+        "low": prices - 0.0005,
+        "close": prices,
+        "volume": np.full(n, 100.0),
+    })
+
+
+def test_t2_auto_optimizer_without_ml_returns_no_ml_data():
+    """Sans modèle ML disponible, le job doit se terminer en status 'no_ml_data' sans bestParams."""
+    mgr = OptimizationJobManager()
+    job_id = "job-no-ml-test"
+    mgr.jobs[job_id] = {"status": "running", "progress": 0, "result": None, "error": None}
+
+    mgr._run_optimization(job_id, "EURUSD", _make_ohlcv(), 10000.0, engine=None)
+
+    status = mgr.get_job_status(job_id)
+    assert status["status"] == "no_ml_data"
+    assert status["result"] is None
+    assert status["error"] and "ML" in status["error"]
+
+
+def test_t2_wfo_supervision_proposes_without_applying_until_approved():
+    """Par défaut, _wfo_task propose les paramètres sans toucher ni à _runtime_settings ni au .env ;
+    seul l'appel authentifié à POST /wfo/approve applique les changements."""
+    set_pending_wfo_proposal(None)
+
+    orig_sl = _runtime_settings.sl_multiplier
+    orig_tp = _runtime_settings.tp_multiplier
+    orig_conf = _runtime_settings.ml_confidence_threshold
+
+    engine = MagicMock()
+    engine.symbols = ["EURUSD"]
+    engine.circuit_breaker = MagicMock()
+    engine.kill_switch = MagicMock()
+    engine.connector.get_historical_data.return_value = _make_ohlcv()
+
+    agent = SurveillanceAgent(engine)
+    assert agent.auto_apply_wfo is False
+
+    fake_mgr = MagicMock()
+    fake_mgr.start_job.return_value = "wfo-job-123"
+    fake_mgr.get_job_status.return_value = {
+        "status": "completed",
+        "result": {"bestParams": {"slMult": 2.4, "confThreshold": 72}},
+    }
+
+    try:
+        with patch("optimization.auto_optimizer.optimizer_manager", fake_mgr), \
+             patch("utils.env_writer.atomic_update_env") as mock_env_write, \
+             patch("infrastructure.telegram_notifier.telegram_notifier") as mock_tg:
+            agent._wfo_task()
+
+            # 1. Runtime & .env intacts avant approbation
+            assert _runtime_settings.sl_multiplier == orig_sl
+            assert _runtime_settings.tp_multiplier == orig_tp
+            assert _runtime_settings.ml_confidence_threshold == orig_conf
+            mock_env_write.assert_not_called()
+            mock_tg.send_message.assert_called_once()
+
+            # 2. Proposition stockée en attente
+            prop = get_pending_wfo_proposal()
+            assert prop is not None
+            assert prop["status"] == "pending_approval"
+            assert prop["sl_multiplier"] == 2.4
+            assert prop["ml_confidence_threshold"] == 0.72
+
+        # 3. Vérification via endpoints authentifiés GET /wfo/proposal & POST /wfo/approve
+        client = TestClient(app)
+        with patch.object(Config, "API_SECRET_KEY", "test-wfo-key"), \
+             patch("utils.env_writer.atomic_update_env") as mock_env_write:
+            # Sans clé → 403
+            r_unauth = client.post("/wfo/approve")
+            assert r_unauth.status_code in (401, 403)
+
+            headers = {"X-API-Key": "test-wfo-key"}
+            r_get = client.get("/wfo/proposal", headers=headers)
+            assert r_get.status_code == 200
+            assert r_get.json()["status"] == "pending_approval"
+
+            r_approve = client.post("/wfo/approve", headers=headers)
+            assert r_approve.status_code == 200
+            assert r_approve.json()["success"] is True
+            assert _runtime_settings.sl_multiplier == 2.4
+            assert _runtime_settings.tp_multiplier == 3.6
+            assert _runtime_settings.ml_confidence_threshold == 0.72
+            mock_env_write.assert_called_once()
+            written = mock_env_write.call_args.args[0]
+            assert written["ATR_SL_MULTIPLIER"] == "2.4"
+            assert written["ATR_TP_MULTIPLIER"] == "3.6"
+            assert written["ML_CONFIDENCE_THRESHOLD"] == "0.72"
+
+            # Un second appel doit renvoyer 404 (plus rien en attente)
+            r_again = client.post("/wfo/approve", headers=headers)
+            assert r_again.status_code == 404
+    finally:
+        _runtime_settings.sl_multiplier = orig_sl
+        _runtime_settings.tp_multiplier = orig_tp
+        _runtime_settings.ml_confidence_threshold = orig_conf
+        set_pending_wfo_proposal(None)

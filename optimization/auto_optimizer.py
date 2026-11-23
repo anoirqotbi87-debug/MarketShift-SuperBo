@@ -127,10 +127,16 @@ class OptimizationJobManager:
                     logging.error(f"[AutoOptimizer] Erreur vectorisation ML: {e}")
 
             if not has_ml:
-                logging.warning("[AutoOptimizer] ML models non disponibles ou erreur. Utilisation des données factices pour le Grid Search.")
-                np.random.seed(42) # Deterministic for consistent testing
-                df['ml_confidence'] = np.random.uniform(50, 95, len(df))
-                df['ml_direction'] = np.random.choice([-1, 1], len(df))
+                msg = (
+                    "Modèle ML indisponible ou données insuffisantes : "
+                    "optimisation annulée (aucun bestParams généré)."
+                )
+                logging.warning(f"[AutoOptimizer] {msg}")
+                self.jobs[job_id]["status"] = "no_ml_data"
+                self.jobs[job_id]["progress"] = 100
+                self.jobs[job_id]["result"] = None
+                self.jobs[job_id]["error"] = msg
+                return
             
             # Simulate ATR for dynamic stop losses
             df['atr'] = df['close'].rolling(14).std().bfill() * 1.5
