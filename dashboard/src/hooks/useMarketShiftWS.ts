@@ -158,8 +158,14 @@ export function useMarketShiftWS() {
       wsRef.current.close();
       wsRef.current = null;
     }
-    if (pingTimerRef.current) clearInterval(pingTimerRef.current);
-    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    if (pingTimerRef.current) {
+      clearInterval(pingTimerRef.current);
+      pingTimerRef.current = null;
+    }
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
     retryRef.current = 0;
     connect();
   }, [connect]);
