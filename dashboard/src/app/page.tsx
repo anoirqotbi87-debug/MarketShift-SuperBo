@@ -188,6 +188,7 @@ export default function DashboardPage() {
                       data1M={equity1M}
                       benchmark={benchmark}
                       loading={loadingChart}
+                      connected={connected}
                     />
                   </div>
                   <div className="lg:col-span-2">
@@ -215,7 +216,7 @@ export default function DashboardPage() {
 
             {view === "config" && (
               <>
-                <RiskMetricsPanel snapshot={snapshot} equityCurve={equity1D} />
+                <RiskMetricsPanel snapshot={snapshot} equityCurve={equity1D} maxConcurrentTrades={maxConcurrentTrades} />
                 <ConfigPanel />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <KellySizer snapshot={snapshot} />

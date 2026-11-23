@@ -17,6 +17,7 @@ interface EquityChartProps {
   data1M: EquityPoint[];
   benchmark: EquityPoint[];
   loading: boolean;
+  connected?: boolean;
 }
 
 type RangeKey = "1D" | "1M" | "1D+BM";
@@ -63,7 +64,7 @@ const ChartTooltip = memo(function ChartTooltip({ active, payload, label }: any)
   );
 });
 
-function EquityChartComponent({ data1D, data1M, benchmark, loading }: EquityChartProps) {
+function EquityChartComponent({ data1D, data1M, benchmark, loading, connected = true }: EquityChartProps) {
   const [range, setRange] = useState<RangeKey>("1D");
   const [, startTransition] = useTransition();
 
@@ -111,8 +112,14 @@ function EquityChartComponent({ data1D, data1M, benchmark, loading }: EquityChar
 
       <div className="h-64 w-full lg:h-72">
         {loading || data.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-zinc-600">
-            <span className="font-mono text-xs">Chargement de la courbe d&apos;équité…</span>
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-zinc-500">
+            <span className="font-mono text-xs">
+              {!connected && data.length === 0
+                ? "En attente de connexion au bot…"
+                : loading
+                  ? "Chargement de la courbe d'équité…"
+                  : "Aucune donnée d'équité disponible"}
+            </span>
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
