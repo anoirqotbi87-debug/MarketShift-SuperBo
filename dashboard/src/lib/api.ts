@@ -140,21 +140,51 @@ export function getConnection(): ConnectionProfile {
 
 export { DEFAULT_PROFILES, ENV_API_URL, ENV_WS_URL, API_KEY };
 
-async function request<T>(path: string, init?: RequestInit): Promise<T | null> {
+type AuthErrorListener = (status: number | null) => void;
+const authErrorListeners = new Set<AuthErrorListener>();
+let lastAuthErrorStatus: number | null = null;
+
+function setAuthErrorStatus(status: number | null): void {
+  if (lastAuthErrorStatus === status) return;
+  lastAuthErrorStatus = status;
+  authErrorListeners.forEach((cb) => cb(status));
+}
+
+/** Permet à l'UI d'afficher un bandeau clair lorsqu'une requête échoue en 401/403. */
+export function subscribeAuthError(listener: AuthErrorListener): () => void {
+  authErrorListeners.add(listener);
+  listener(lastAuthErrorStatus);
+  return () => {
+    authErrorListeners.delete(listener);
+  };
+}
+
+async function request<T>(path: string, init?: RequestInit, timeoutMs = 8000): Promise<T | null> {
+  const controller = new AbortController();
+  const timer =
+    typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const key = getApiKey();
     const res = await fetch(`${currentApiUrl}${path}`, {
       ...init,
+      signal: init?.signal ?? controller.signal,
       headers: {
         "Content-Type": "application/json",
         ...(key ? { "X-API-Key": key } : {}),
         ...(init?.headers ?? {}),
       },
     });
+    if (res.status === 401 || res.status === 403) {
+      setAuthErrorStatus(res.status);
+      return null;
+    }
     if (!res.ok) return null;
+    setAuthErrorStatus(null);
     return (await res.json()) as T;
   } catch {
     return null;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
   }
 }
 
