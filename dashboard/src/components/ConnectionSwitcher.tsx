@@ -81,7 +81,7 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
                 <input
                   value={tunnelUrl}
                   onChange={(e) => setTunnelUrl(e.target.value)}
-                  placeholder="https://mon-tunnel.vercel.app"
+                  placeholder="https://xxxx.trycloudflare.com"
                   className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:border-cyan-700 focus:outline-none"
                 />
                 <button
