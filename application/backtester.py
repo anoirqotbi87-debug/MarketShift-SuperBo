@@ -4,6 +4,7 @@ import numpy as np
 from typing import List, Dict, Optional
 from core.interfaces import Signal, OrderType, AccountInfo
 from infrastructure.config import Config
+from strategies.base import StrategyBase
 from strategies.smc_ict import SMCStrategy
 from application.position_sizer import PositionSizer
 from ml.trainer import MLTrainer
@@ -29,10 +30,25 @@ class Backtester:
     Simulateur de trading historique orienté événements (Event-Driven).
     Il parcourt le DataFrame ligne par ligne et simule les décisions de la stratégie et du ML.
     """
-    def __init__(self, initial_balance: float = 10000.0, pip_value: float = 10.0):
+    KNOWN_FOREX_CURRENCIES = {"EUR", "USD", "GBP", "AUD", "NZD", "CAD", "CHF", "JPY"}
+    KNOWN_ASSET_TOKENS = (
+        "JPY", "XAU", "GOLD", "XAG", "SILVER", "OIL", "WTI", "BRENT",
+        "US30", "US100", "US500", "GER40", "DAX", "NAS", "SPX", "DJ30", "DE40",
+        "BTC", "ETH", "SOL",
+    )
+
+    def __init__(
+        self,
+        initial_balance: float = 10000.0,
+        pip_value: float = 10.0,
+        pip_values: Optional[Dict[str, float]] = None,
+    ):
         self.initial_balance = initial_balance
         self.balance = initial_balance
         self.pip_value = pip_value
+        self.pip_values: Dict[str, float] = {
+            k.upper(): float(v) for k, v in (pip_values or {}).items()
+        }
         
         self.strategy = SMCStrategy()
         self.trainer = MLTrainer()
@@ -46,6 +62,21 @@ class Backtester:
         # Seuil ML par défaut = Config (0.58 calibré sur l'accuracy modèle ~62.7%)
         self.predictor.set_confidence_threshold(Config.ML_CONFIDENCE_THRESHOLD)
         
+    def _resolve_symbol_specs(self, symbol: str):
+        """Résout (pip_size, pip_value, approximation) pour le symbole donné."""
+        pip_size = StrategyBase.get_pip_size(symbol)
+        norm = symbol.upper().replace("#", "").replace(".", "").replace("MICRO", "").replace("CASH", "")
+        pip_val = self.pip_values.get(symbol.upper(), self.pip_values.get(norm, self.pip_value))
+
+        is_known_non_fx = any(tok in norm for tok in self.KNOWN_ASSET_TOKENS)
+        is_known_fx = (
+            len(norm) == 6
+            and norm[:3] in self.KNOWN_FOREX_CURRENCIES
+            and norm[3:] in self.KNOWN_FOREX_CURRENCIES
+        )
+        approximation = None if (is_known_non_fx or is_known_fx) else "forex_standard"
+        return pip_size, pip_val, approximation
+
     def run(self, df: pd.DataFrame, symbol: str) -> dict:
         logging.info(f"[Backtester] Lancement de la simulation sur {symbol} ({len(df)} bougies)...")
         
@@ -61,6 +92,12 @@ class Backtester:
         logging.info(f"[Backtester] Entraînement initial de l'IA sur {train_size} bougies...")
         self.trainer.train(train_df)
         
+        pip_size, pip_value, approximation = self._resolve_symbol_specs(symbol)
+        if approximation:
+            logging.warning(
+                f"[Backtester] Symbole '{symbol}' non répertorié : utilisation de l'approximation '{approximation}' (pip_size={pip_size})."
+            )
+
         order_counter = 1
         window_size = 50 # Fenêtre de données pour la stratégie et le ML
         
@@ -104,10 +141,9 @@ class Backtester:
                     order.close_time = current_bar['time'] if 'time' in current_bar else str(i)
                     order.close_price = close_price
                     
-                    # Calcul du PnL
-                    # Distance en pips = abs(open - close) * 10000 (simplifié Forex)
-                    distance = abs(order.open_price - close_price) * 10000
-                    profit = distance * order.volume * self.pip_value
+                    # Calcul du PnL basé sur le pip_size réel du symbole
+                    distance = abs(order.open_price - close_price) / pip_size
+                    profit = distance * order.volume * pip_value
                     
                     # Déterminer si c'est un gain ou une perte
                     if (order.type == OrderType.BUY and close_price > order.open_price) or \
@@ -134,19 +170,19 @@ class Backtester:
                     if filtered_signal:
                         # Calcul du volume via Kelly
                         account = AccountInfo(login=1, balance=self.balance, equity=self.balance, free_margin=self.balance, margin_level=100.0, currency="USD", server="Test")
-                        volume = self.sizer.compute_volume(filtered_signal, account, pip_value=self.pip_value, sl_pips=filtered_signal.sl_pips)
+                        volume = self.sizer.compute_volume(filtered_signal, account, pip_value=pip_value, sl_pips=filtered_signal.sl_pips)
                         
                         # Exécution de l'ordre (au prix d'ouverture de la bougie SUIVANTE pour éviter le biais forward-looking)
                         if i + 1 < len(test_df):
                             next_bar = test_df.iloc[i + 1]
                             open_price = next_bar['open']
                             
-                            # Slippage basique (ex: 1 pip)
-                            slippage = 0.0001 if signal.direction == OrderType.BUY else -0.0001
+                            # Slippage basique (1 pip dans l'unité réelle de l'actif)
+                            slippage = pip_size if signal.direction == OrderType.BUY else -pip_size
                             open_price += slippage
                             
-                            sl_price = open_price - (filtered_signal.sl_pips / 10000) if signal.direction == OrderType.BUY else open_price + (filtered_signal.sl_pips / 10000)
-                            tp_price = open_price + (filtered_signal.tp_pips / 10000) if signal.direction == OrderType.BUY else open_price - (filtered_signal.tp_pips / 10000)
+                            sl_price = open_price - (filtered_signal.sl_pips * pip_size) if signal.direction == OrderType.BUY else open_price + (filtered_signal.sl_pips * pip_size)
+                            tp_price = open_price + (filtered_signal.tp_pips * pip_size) if signal.direction == OrderType.BUY else open_price - (filtered_signal.tp_pips * pip_size)
                         
                         new_order = BacktestOrder(
                             ticket=order_counter,
@@ -166,8 +202,8 @@ class Backtester:
         for order in self.orders:
             if order.is_open:
                 order.is_open = False
-                distance = abs(order.open_price - last_price) * 10000
-                profit = distance * order.volume * self.pip_value
+                distance = abs(order.open_price - last_price) / pip_size
+                profit = distance * order.volume * pip_value
                 if (order.type == OrderType.BUY and last_price > order.open_price) or \
                    (order.type == OrderType.SELL and last_price < order.open_price):
                     pass
@@ -177,12 +213,21 @@ class Backtester:
                 self.balance += profit
                 self.closed_trades.append({'pnl': profit})
                 
-        return self._generate_report(symbol)
+        return self._generate_report(symbol, pip_size=pip_size, pip_value=pip_value, approximation=approximation)
         
-    def _generate_report(self, symbol: str) -> dict:
+    def _generate_report(
+        self,
+        symbol: str,
+        pip_size: Optional[float] = None,
+        pip_value: Optional[float] = None,
+        approximation: Optional[str] = None,
+    ) -> dict:
         total_trades = len(self.orders)
         if total_trades == 0:
-            return {"error": "Aucun trade exécuté."}
+            res = {"error": "Aucun trade exécuté."}
+            if approximation is not None:
+                res["approximation"] = approximation
+            return res
             
         winning_trades = [o for o in self.orders if o.profit > 0]
         losing_trades = [o for o in self.orders if o.profit <= 0]
@@ -265,5 +310,8 @@ class Backtester:
             "maxConsecutiveLosses": 0,
             "equityCurve": eq_curve,
             "trades": trade_history,
-            "sourceName": "CSV Backtest"
+            "sourceName": "CSV Backtest",
+            "pipSize": pip_size if pip_size is not None else StrategyBase.get_pip_size(symbol),
+            "pipValue": pip_value if pip_value is not None else self.pip_value,
+            **({"approximation": approximation} if approximation is not None else {}),
         }
