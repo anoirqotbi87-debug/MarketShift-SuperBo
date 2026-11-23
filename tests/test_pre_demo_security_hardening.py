@@ -315,3 +315,20 @@ def test_no_deprecated_utcnow_in_hardened_modules():
     from pathlib import Path
     for rel in ("api/server.py", "infrastructure/metaapi_connector.py", "utils/audit_trail.py"):
         assert "datetime.datetime.utcnow()" not in Path(rel).read_text(encoding="utf-8")
+
+
+def test_max_concurrent_trades_config_and_engine_wiring():
+    """MAX_CONCURRENT_TRADES doit être borné [1, 10] et consommé par application/engine.py."""
+    from pathlib import Path
+    import pytest
+    from pydantic import ValidationError
+    from infrastructure.config import AppConfig
+
+    assert AppConfig(MAX_CONCURRENT_TRADES=5).MAX_CONCURRENT_TRADES == 5
+    with pytest.raises(ValidationError):
+        AppConfig(MAX_CONCURRENT_TRADES=0)
+    with pytest.raises(ValidationError):
+        AppConfig(MAX_CONCURRENT_TRADES=11)
+
+    eng_src = Path("application/engine.py").read_text(encoding="utf-8")
+    assert 'getattr(Config, "MAX_CONCURRENT_TRADES"' in eng_src
