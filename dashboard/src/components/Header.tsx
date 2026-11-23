@@ -122,7 +122,7 @@ export default function Header({
           Broker : <span className="text-zinc-200">{brokerLabel}</span>
         </span>
         <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1">
-          Latence : <span className="text-cyan-300">{snapshot.executionMetrics?.avg_latency_ms ? `${Math.round(snapshot.executionMetrics.avg_latency_ms)}ms` : "—"}</span>
+          Latence : <span className="text-cyan-300">{snapshot.executionMetrics?.avg_routing_latency_ms ? `${Math.round(snapshot.executionMetrics.avg_routing_latency_ms)}ms` : "—"}</span>
         </span>
         {killSwitch && (
           <span className="inline-flex items-center gap-1 rounded-md border border-rose-900 bg-rose-500/10 px-2 py-1 font-semibold text-rose-400">
