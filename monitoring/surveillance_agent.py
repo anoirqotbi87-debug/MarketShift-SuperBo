@@ -1,8 +1,82 @@
+import datetime
+import logging
+import os
 import threading
 import time
-import logging
+from typing import Any, Dict, Optional
+
 from agents.kill_switch import KillSwitch
 from agents.circuit_breaker import CircuitBreaker
+
+_WFO_LOCK = threading.Lock()
+_PENDING_WFO_PROPOSAL: Optional[Dict[str, Any]] = None
+
+
+def get_pending_wfo_proposal() -> Optional[Dict[str, Any]]:
+    """Retourne une copie de la proposition WFO en attente (ou la dernière traitée)."""
+    with _WFO_LOCK:
+        return dict(_PENDING_WFO_PROPOSAL) if _PENDING_WFO_PROPOSAL is not None else None
+
+
+def set_pending_wfo_proposal(proposal: Optional[Dict[str, Any]]) -> None:
+    """Enregistre ou réinitialise la proposition WFO en attente d'approbation."""
+    global _PENDING_WFO_PROPOSAL
+    with _WFO_LOCK:
+        _PENDING_WFO_PROPOSAL = dict(proposal) if proposal is not None else None
+
+
+def approve_pending_wfo_proposal(env_path: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Applique la proposition WFO en attente aux RuntimeSettings et au fichier .env
+    de manière atomique, uniquement sur approbation explicite.
+    """
+    global _PENDING_WFO_PROPOSAL
+    with _WFO_LOCK:
+        if not _PENDING_WFO_PROPOSAL or _PENDING_WFO_PROPOSAL.get("status") != "pending_approval":
+            raise LookupError("Aucune proposition WFO en attente d'approbation.")
+        proposal = dict(_PENDING_WFO_PROPOSAL)
+
+    best_params = proposal.get("bestParams", {})
+    sl_mult = float(best_params["slMult"])
+    tp_mult = round(sl_mult * 1.5, 4)
+    conf_threshold = (
+        float(best_params["confThreshold"]) / 100.0
+        if "confThreshold" in best_params
+        else None
+    )
+
+    from utils.env_writer import atomic_update_env
+
+    target_env = env_path or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"
+    )
+    env_updates: Dict[str, str] = {
+        "ATR_SL_MULTIPLIER": str(sl_mult),
+        "ATR_TP_MULTIPLIER": str(tp_mult),
+    }
+    if conf_threshold is not None:
+        env_updates["ML_CONFIDENCE_THRESHOLD"] = str(conf_threshold)
+
+    atomic_update_env(env_updates, env_path=target_env)
+
+    from api.server import _runtime_settings
+
+    _runtime_settings.sl_multiplier = sl_mult
+    _runtime_settings.tp_multiplier = tp_mult
+    if conf_threshold is not None:
+        _runtime_settings.ml_confidence_threshold = conf_threshold
+
+    approved_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    with _WFO_LOCK:
+        proposal["status"] = "approved"
+        proposal["approved_at"] = approved_at
+        _PENDING_WFO_PROPOSAL = proposal
+
+    logging.info(
+        f"[SurveillanceAgent] ✅ Proposition WFO approuvée et appliquée : {best_params}"
+    )
+    return dict(proposal)
+
 
 class SurveillanceAgent:
     """
@@ -11,8 +85,8 @@ class SurveillanceAgent:
     Consolide le Kill Switch et le Circuit Breaker pour s'assurer que le bot
     est arrêté proprement si l'équité chute ou si un paramètre critique est violé.
     """
-    
-    def __init__(self, engine):
+
+    def __init__(self, engine, auto_apply_wfo: bool = False):
         self.engine = engine
         # Le Circuit Breaker et le Kill Switch sont récupérés depuis l'engine
         self.circuit_breaker = engine.circuit_breaker
@@ -20,7 +94,9 @@ class SurveillanceAgent:
         self.running = False
         self._thread = None
         self.last_wfo_date = None
-        
+        # Mode supervision par défaut : le WFO propose les paramètres sans les appliquer
+        self.auto_apply_wfo = auto_apply_wfo
+
         logging.info("[SurveillanceAgent] Initialisé. Prêt à surveiller l'Engine.")
 
     def start(self):
@@ -44,27 +120,26 @@ class SurveillanceAgent:
                     self.kill_switch.activate("Crash de l'Engine Thread")
                     self.engine.running = False
                     break
-                
+
                 # Vérification du Drawdown global (Circuit Breaker)
                 self.circuit_breaker.check()
-                
+
                 # Exécution du Walk-Forward Optimization du Week-end (Samedi)
                 self._run_weekend_wfo()
-                
+
                 # Si le Kill Switch a été déclenché (par l'humain ou le circuit breaker)
                 if self.kill_switch.is_triggered:
                     logging.critical("[SurveillanceAgent] 🛑 Kill Switch activé détecté. Arrêt immédiat de l'Engine.")
                     self.engine.running = False
                     break
-                
+
             except Exception as e:
                 logging.error(f"[SurveillanceAgent] Erreur dans la boucle de surveillance : {e}")
-                
+
             time.sleep(5)  # Scan toutes les 5 secondes
 
     def _run_weekend_wfo(self):
         """Lance l'optimisation WFO le samedi."""
-        import datetime
         now = datetime.datetime.now()
         # Samedi = weekday() == 5
         if now.weekday() == 5:
@@ -73,56 +148,86 @@ class SurveillanceAgent:
                 wfo_thread = threading.Thread(target=self._wfo_task, daemon=True, name="WFOThread")
                 wfo_thread.start()
 
+    def _notify_wfo_proposal(self, proposal: Dict[str, Any]) -> None:
+        """Notifie la proposition WFO par log et Telegram (si disponible)."""
+        best_params = proposal.get("bestParams", {})
+        symbol = proposal.get("symbol", "N/A")
+        msg = (
+            f"📋 WFO terminé ({symbol}) — Paramètres proposés en attente d'approbation : "
+            f"SL={best_params.get('slMult')}x, Conf={best_params.get('confThreshold', 'N/A')}%. "
+            "Approuvez via POST /wfo/approve pour appliquer."
+        )
+        logging.info(f"[SurveillanceAgent] {msg}")
+        try:
+            from infrastructure.telegram_notifier import telegram_notifier
+            if telegram_notifier is not None:
+                telegram_notifier.send_message(msg)
+        except Exception as exc:
+            logging.debug(f"[SurveillanceAgent] Notification Telegram WFO ignorée : {exc}")
+
     def _wfo_task(self):
         logging.info("[SurveillanceAgent] 🕒 Lancement de la Walk-Forward Optimization (WFO) du Week-end.")
         try:
             from optimization.auto_optimizer import optimizer_manager
-            import MetaTrader5 as mt5
-            import time
-            
+            try:
+                import MetaTrader5 as mt5
+                tf_m5 = mt5.TIMEFRAME_M5
+            except ImportError:
+                tf_m5 = 5
+
             if not self.engine.symbols:
                 return
-                
+
             # Optimisation sur le premier symbole actif comme proxy de la volatilité
             symbol = self.engine.symbols[0]
             # Historique de la semaine = env 1440 bougies M5
-            df = self.engine.connector.get_historical_data(symbol, mt5.TIMEFRAME_M5, 1440)
-            
+            df = self.engine.connector.get_historical_data(symbol, tf_m5, 1440)
+
             if df is not None and not df.empty:
                 job_id = optimizer_manager.start_job(symbol, df, 10000.0, self.engine)
-                
+
                 # Attendre la fin du job
                 while True:
                     status = optimizer_manager.get_job_status(job_id)
-                    if status["status"] in ["completed", "error", "not_found"]:
+                    if status["status"] in ["completed", "no_ml_data", "error", "not_found"]:
                         break
                     time.sleep(5)
-                    
+
+                if status["status"] == "no_ml_data":
+                    logging.warning(
+                        f"[SurveillanceAgent] ⚠️ WFO interrompu (no_ml_data) sur {symbol} : "
+                        f"{status.get('error', 'modèle ML indisponible')}"
+                    )
+                    return
+
                 if status["status"] == "completed" and status.get("result"):
                     best_params = status["result"].get("bestParams", {})
                     if "slMult" in best_params:
-                        # Mettre à jour RuntimeSettings
-                        from api.server import _runtime_settings
-                        _runtime_settings.sl_multiplier = float(best_params["slMult"])
-                        _runtime_settings.tp_multiplier = float(best_params["slMult"] * 1.5)
-                        
-                        if "confThreshold" in best_params:
-                            _runtime_settings.ml_confidence_threshold = float(best_params["confThreshold"]) / 100.0
-                            
-                        logging.info(f"[SurveillanceAgent] ✅ WFO terminé ! Nouveaux paramètres appliqués : {best_params}")
-                        
-                        # Sauvegarder dans .env pour la persistance au reboot
-                        self._update_env("ATR_SL_MULTIPLIER", str(best_params["slMult"]))
-                        self._update_env("ATR_TP_MULTIPLIER", str(best_params["slMult"] * 1.5))
-                        if "confThreshold" in best_params:
-                            self._update_env("ML_CONFIDENCE_THRESHOLD", str(best_params["confThreshold"] / 100.0))
-                            
+                        proposal = {
+                            "job_id": job_id,
+                            "symbol": symbol,
+                            "bestParams": best_params,
+                            "sl_multiplier": float(best_params["slMult"]),
+                            "tp_multiplier": round(float(best_params["slMult"]) * 1.5, 4),
+                            "ml_confidence_threshold": (
+                                float(best_params["confThreshold"]) / 100.0
+                                if "confThreshold" in best_params
+                                else None
+                            ),
+                            "status": "pending_approval",
+                            "proposed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        }
+                        set_pending_wfo_proposal(proposal)
+                        self._notify_wfo_proposal(proposal)
+
+                        if self.auto_apply_wfo:
+                            approve_pending_wfo_proposal()
+
         except Exception as e:
             logging.error(f"[SurveillanceAgent] Erreur tâche WFO : {e}")
 
     def _update_env(self, key: str, value: str):
         try:
-            import os
             from utils.env_writer import atomic_update_env
             env_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
             atomic_update_env({key: value}, env_path=env_path)

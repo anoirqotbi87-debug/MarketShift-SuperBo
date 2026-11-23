@@ -2034,6 +2034,29 @@ class ApplySettingsPayload(BaseModel):
             )
         return v
 
+@app.get("/wfo/proposal")
+def get_wfo_proposal(api_key: str = Depends(verify_api_key)):
+    """Retourne le statut de la proposition WFO en attente d'approbation humaine."""
+    from monitoring.surveillance_agent import get_pending_wfo_proposal
+    proposal = get_pending_wfo_proposal()
+    if proposal is None:
+        return {"status": "none", "proposal": None}
+    return {"status": proposal.get("status", "pending_approval"), "proposal": proposal}
+
+
+@app.post("/wfo/approve")
+def approve_wfo_proposal(api_key: str = Depends(verify_api_key)):
+    """Approuve et applique atomiquement la proposition WFO en attente (runtime + .env)."""
+    from monitoring.surveillance_agent import approve_pending_wfo_proposal
+    try:
+        applied = approve_pending_wfo_proposal()
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Échec d'application WFO : {exc}")
+    return {"success": True, "proposal": applied}
+
+
 @app.post("/apply-optimal-settings")
 def apply_optimal_settings(
     payload: ApplySettingsPayload,
