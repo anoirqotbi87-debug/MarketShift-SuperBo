@@ -205,6 +205,7 @@ export interface RuntimeSettings {
   htf_timeframe?: string;
   active_symbols?: string[];
   available_symbols?: string[];
+  max_concurrent_trades?: number;
 }
 
 /** Corps accepté par POST /settings (tous champs optionnels). */
@@ -221,6 +222,7 @@ export interface SettingsPatch {
   htf_timeframe?: string;
   active_symbols?: string[];
   available_symbols?: string[];
+  max_concurrent_trades?: number;
 }
 
 

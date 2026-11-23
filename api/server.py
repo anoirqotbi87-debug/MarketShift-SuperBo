@@ -124,6 +124,7 @@ class RuntimeSettings:
     trailing_stop_active: bool   = True
     trailing_stop_multiplier: float = 1.0
     ml_confidence_threshold: float  = 0.58
+    max_concurrent_trades: int   = int(getattr(Config, "MAX_CONCURRENT_TRADES", 2))
     trading_mode: str            = getattr(Config, "TRADING_MODE", "MTF_H1_M5")
     primary_timeframe: str       = getattr(Config, "PRIMARY_TIMEFRAME", "M5")
     mtf_enabled: bool            = getattr(Config, "MTF_ENABLED", True)
@@ -1997,6 +1998,7 @@ class SettingsPayload(BaseModel):
     mtf_enabled: Optional[bool] = None
     htf_timeframe: Optional[str] = None
     active_symbols: Optional[List[str]] = None
+    max_concurrent_trades: Optional[int] = Field(default=None, ge=1, le=10)
 
 
 class ApplySettingsPayload(BaseModel):
@@ -2131,6 +2133,10 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
     if payload.htf_timeframe is not None:
         _runtime_settings.htf_timeframe = payload.htf_timeframe
 
+    if payload.max_concurrent_trades is not None:
+        _runtime_settings.max_concurrent_trades = payload.max_concurrent_trades
+        Config.MAX_CONCURRENT_TRADES = payload.max_concurrent_trades
+
     # Propagation vers l'Engine si actif
     if _engine:
         if (
@@ -2165,6 +2171,8 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
             env_updates["MAX_RISK_PER_TRADE_PCT"] = str(payload.risk_percent)
         if payload.ml_confidence_threshold is not None:
             env_updates["ML_CONFIDENCE_THRESHOLD"] = str(payload.ml_confidence_threshold)
+        if payload.max_concurrent_trades is not None:
+            env_updates["MAX_CONCURRENT_TRADES"] = str(payload.max_concurrent_trades)
         if payload.active_symbols is not None:
             cleaned_syms = [s.strip().upper() for s in payload.active_symbols if s.strip()]
             _runtime_settings.active_symbols = cleaned_syms
@@ -2203,6 +2211,7 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
         "htf_timeframe":            _runtime_settings.htf_timeframe,
         "active_symbols":           active_syms,
         "available_symbols":         avail_syms,
+        "max_concurrent_trades":     _runtime_settings.max_concurrent_trades,
     }
 
 
@@ -2224,6 +2233,7 @@ def get_settings(api_key: str = Depends(verify_api_key)):
         "htf_timeframe":            _runtime_settings.htf_timeframe,
         "active_symbols":           active_syms,
         "available_symbols":         avail_syms,
+        "max_concurrent_trades":     _runtime_settings.max_concurrent_trades,
     }
 
 

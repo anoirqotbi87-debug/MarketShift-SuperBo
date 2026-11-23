@@ -5,13 +5,14 @@ import type { WsPosition } from "@/types/trading";
 
 interface ActivePositionsProps {
   positions: WsPosition[];
+  maxPositions?: number;
 }
 
 const fmtPrice = (v: number) => v.toFixed(v >= 100 ? 1 : 5);
 const fmtUsd = (v: number) =>
   `${v < 0 ? "-" : "+"}$${Math.abs(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 })}`;
 
-export default function ActivePositions({ positions }: ActivePositionsProps) {
+export default function ActivePositions({ positions, maxPositions }: ActivePositionsProps) {
   if (positions.length === 0) {
     return (
       <section className="card flex h-full min-h-[180px] flex-col items-center justify-center gap-3 p-6">
@@ -28,8 +29,14 @@ export default function ActivePositions({ positions }: ActivePositionsProps) {
         <h2 className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
           Positions actives
         </h2>
-        <span className="rounded-md bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
-          {positions.length}
+        <span
+          className={`rounded-md px-2 py-0.5 font-mono text-[10px] ${
+            maxPositions && positions.length >= maxPositions
+              ? "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
+              : "bg-zinc-800 text-zinc-400"
+          }`}
+        >
+          {maxPositions ? `${positions.length} / ${maxPositions}` : positions.length}
         </span>
       </div>
 

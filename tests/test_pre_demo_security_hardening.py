@@ -358,3 +358,22 @@ def test_telegram_notifier_redacts_bot_token_in_network_error_logs(caplog):
 
     assert fake_token not in caplog.text
     assert "bot<REDACTED>/sendMessage" in caplog.text
+
+
+def test_settings_endpoint_exposes_and_validates_max_concurrent_trades(client):
+    """GET/POST /settings doit exposer et valider max_concurrent_trades dans [1, 10]."""
+    secret = "prod_api_key_strict_32_characters_ok"
+    headers = {"X-API-Key": secret}
+    with patch.object(Config, "API_SECRET_KEY", secret), patch("api.server.atomic_update_env") as mock_env:
+        res_bad = client.post("/settings", json={"max_concurrent_trades": 15}, headers=headers)
+        assert res_bad.status_code == 422
+
+        res_ok = client.post("/settings", json={"max_concurrent_trades": 6}, headers=headers)
+        assert res_ok.status_code == 200
+        assert res_ok.json()["max_concurrent_trades"] == 6
+        assert Config.MAX_CONCURRENT_TRADES == 6
+        mock_env.assert_called_once_with({"MAX_CONCURRENT_TRADES": "6"})
+
+        res_get = client.get("/settings", headers=headers)
+        assert res_get.status_code == 200
+        assert res_get.json()["max_concurrent_trades"] == 6

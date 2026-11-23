@@ -24,6 +24,7 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   trailing_stop_active: true,
   trailing_stop_multiplier: 1.0,
   ml_confidence_threshold: 0.58,
+  max_concurrent_trades: 2,
   trading_mode: "MTF_H1_M5",
   primary_timeframe: "M5",
   mtf_enabled: true,
@@ -139,7 +140,9 @@ const Slider = memo(function Slider({ label, value, min, max, step, suffix = "",
               ? `${Math.round(value * 100)}%`
               : suffix === "$"
                 ? `$${value}`
-                : value.toFixed(1)}
+                : suffix === "int"
+                  ? `${Math.round(value)}`
+                  : value.toFixed(1)}
         </span>
       </div>
       <input
@@ -228,6 +231,7 @@ export default function ConfigPanel() {
       trailing_stop_active: settings.trailing_stop_active,
       trailing_stop_multiplier: settings.trailing_stop_multiplier,
       ml_confidence_threshold: settings.ml_confidence_threshold,
+      max_concurrent_trades: settings.max_concurrent_trades ?? 2,
       trading_mode: settings.trading_mode,
       primary_timeframe: settings.primary_timeframe,
       mtf_enabled: settings.mtf_enabled,
@@ -466,6 +470,15 @@ export default function ConfigPanel() {
               max={5.0}
               step={0.1}
               onChange={(v) => setSettings({ ...settings, tp_multiplier: v })}
+            />
+            <Slider
+              label="Positions simultanées max (MAX_CONCURRENT_TRADES)"
+              value={settings.max_concurrent_trades ?? 2}
+              min={1}
+              max={10}
+              step={1}
+              suffix="int"
+              onChange={(v) => setSettings({ ...settings, max_concurrent_trades: Math.round(v) })}
             />
           </div>
         </section>

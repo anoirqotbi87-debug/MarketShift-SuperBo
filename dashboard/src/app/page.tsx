@@ -1,28 +1,43 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
+import { ShieldAlert, X } from "lucide-react";
 import Header from "@/components/Header";
 import KpiGrid from "@/components/KpiGrid";
 import ActivePositions from "@/components/ActivePositions";
 import EquityChart from "@/components/EquityChart";
 import TelemetryConsole from "@/components/TelemetryConsole";
-import GridSearch from "@/components/GridSearch";
-import BacktestStudio from "@/components/BacktestStudio";
-import ConfigPanel from "@/components/ConfigPanel";
-import AnalyticsView from "@/components/AnalyticsView";
-import MlEngineView from "@/components/MlEngineView";
-import Mt5BridgeView from "@/components/Mt5BridgeView";
-import BrokerAccounts from "@/components/BrokerAccounts";
-import LogsView from "@/components/LogsView";
-import RiskMetricsPanel from "@/components/RiskMetricsPanel";
-import KellySizer from "@/components/KellySizer";
-import PriceAlerts from "@/components/PriceAlerts";
-import UserGuide from "@/components/UserGuide";
-import SymbolManager from "@/components/SymbolManager";
 import Sidebar, { type DashboardView } from "@/components/Sidebar";
-import { fetchEquityCurve, fetchKpiMetrics } from "@/lib/api";
+import {
+  fetchBenchmarkCurve,
+  fetchEquityCurve,
+  fetchKpiMetrics,
+  fetchSettings,
+  subscribeAuthError,
+} from "@/lib/api";
 import { useMarketShiftWS } from "@/hooks/useMarketShiftWS";
 import type { EquityPoint, KpiMetrics } from "@/types/trading";
+
+const ViewLoader = () => (
+  <div className="card flex min-h-[260px] items-center justify-center font-mono text-xs text-zinc-500">
+    Chargement du module…
+  </div>
+);
+
+const GridSearch = dynamic(() => import("@/components/GridSearch"), { loading: ViewLoader });
+const BacktestStudio = dynamic(() => import("@/components/BacktestStudio"), { loading: ViewLoader });
+const ConfigPanel = dynamic(() => import("@/components/ConfigPanel"), { loading: ViewLoader });
+const AnalyticsView = dynamic(() => import("@/components/AnalyticsView"), { loading: ViewLoader });
+const MlEngineView = dynamic(() => import("@/components/MlEngineView"), { loading: ViewLoader });
+const Mt5BridgeView = dynamic(() => import("@/components/Mt5BridgeView"), { loading: ViewLoader });
+const BrokerAccounts = dynamic(() => import("@/components/BrokerAccounts"), { loading: ViewLoader });
+const LogsView = dynamic(() => import("@/components/LogsView"), { loading: ViewLoader });
+const RiskMetricsPanel = dynamic(() => import("@/components/RiskMetricsPanel"), { loading: ViewLoader });
+const KellySizer = dynamic(() => import("@/components/KellySizer"), { loading: ViewLoader });
+const PriceAlerts = dynamic(() => import("@/components/PriceAlerts"), { loading: ViewLoader });
+const UserGuide = dynamic(() => import("@/components/UserGuide"), { loading: ViewLoader });
+const SymbolManager = dynamic(() => import("@/components/SymbolManager"), { loading: ViewLoader });
 
 const POLL_MS = 10000;
 
@@ -50,25 +65,48 @@ export default function DashboardPage() {
   const [equity1M, setEquity1M] = useState<EquityPoint[]>([]);
   const [benchmark, setBenchmark] = useState<EquityPoint[]>([]);
   const [kpi, setKpi] = useState<KpiMetrics | null>(null);
+  const [maxConcurrentTrades, setMaxConcurrentTrades] = useState<number | undefined>(undefined);
   const [loadingChart, setLoadingChart] = useState(true);
+  const [authErrorStatus, setAuthErrorStatus] = useState<number | null>(null);
+  const [authBannerDismissed, setAuthBannerDismissed] = useState(false);
 
-  // Rafraîchissement périodique des données REST (équité, KPI).
+  useEffect(() => {
+    return subscribeAuthError((status) => {
+      setAuthErrorStatus(status);
+      if (status !== null) setAuthBannerDismissed(false);
+    });
+  }, []);
+
+  // Rafraîchissement périodique des données REST (équité, benchmark, KPI, settings),
+  // automatiquement mis en pause lorsque l'onglet navigateur est masqué.
   useEffect(() => {
     let cancelled = false;
 
     const load = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
-        const [e1d, e1m, bench, k] = await Promise.all([
+        const [e1d, e1m, benchRaw, k, settings] = await Promise.all([
           fetchEquityCurve("1D"),
           fetchEquityCurve("1M"),
-          fetchEquityCurve("1D"),
+          fetchBenchmarkCurve("1D"),
           fetchKpiMetrics(),
+          fetchSettings(),
         ]);
         if (cancelled) return;
         setEquity1D(e1d);
         setEquity1M(e1m);
-        setBenchmark(bench);
+        setBenchmark(
+          benchRaw.map((b) => ({
+            time: b.time,
+            equity: b.benchmarkEquity,
+            dailyPnL: 0,
+            balance: b.benchmarkEquity,
+          })),
+        );
         setKpi(k);
+        if (settings?.max_concurrent_trades) {
+          setMaxConcurrentTrades(settings.max_concurrent_trades);
+        }
       } catch {
         // silencieux : le WS garde l'UI vivante même si REST échoue.
       } finally {
@@ -76,11 +114,17 @@ export default function DashboardPage() {
       }
     };
 
+    const handleVisibility = () => {
+      if (!document.hidden) load();
+    };
+
     load();
     const id = setInterval(load, POLL_MS);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       cancelled = true;
       clearInterval(id);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
 
@@ -112,6 +156,27 @@ export default function DashboardPage() {
 
         <main className="flex-1 overflow-y-auto p-4 lg:p-6">
           <div className="mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-4">
+            {authErrorStatus !== null && !authBannerDismissed && (
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    Accès API refusé (HTTP {authErrorStatus}) — renseigne ta clé{" "}
+                    <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px]">X-API-Key</code> dans le
+                    sélecteur de connexion en haut à droite pour afficher les KPI et réglages.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAuthBannerDismissed(true)}
+                  aria-label="Fermer l'alerte"
+                  className="rounded p-1 text-amber-300/80 hover:bg-amber-500/20 hover:text-amber-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             {view === "live" && (
               <>
                 <KpiGrid snapshot={snapshot} equityCurve={equity1D} kpi={kpi} />
@@ -135,7 +200,10 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                <ActivePositions positions={snapshot.positions ?? []} />
+                <ActivePositions
+                  positions={snapshot.positions ?? []}
+                  maxPositions={maxConcurrentTrades}
+                />
               </>
             )}
 
