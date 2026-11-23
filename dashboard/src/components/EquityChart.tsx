@@ -34,7 +34,7 @@ const RangeBtn = memo(function RangeBtn({
   return (
     <button
       onClick={onSelect}
-      className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+      className={`whitespace-nowrap rounded-md px-2 py-1 font-mono text-[10px] sm:px-2.5 sm:text-[11px] font-medium transition ${
         active
           ? "bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-800"
           : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"

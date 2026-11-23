@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Layers } from "lucide-react";
+import { Activity } from "lucide-react";
 import MarketOverview from "./MarketOverview";
 import MarketDepthChart from "./MarketDepthChart";
 import NewsFeed from "./NewsFeed";
@@ -45,13 +45,8 @@ export default function AnalyticsView({ snapshot }: AnalyticsViewProps) {
           <MarketOverview />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <PositionDistribution snapshot={snapshot} />
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-2">
-                <Layers className="h-4 w-4 text-zinc-500" />
-                <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
-                  Symbole carnet : {depthSymbol}
-                </span>
-              </div>
+            <div className="flex flex-col gap-3">
+              <MarketDepthChart symbol={depthSymbol} />
             </div>
           </div>
         </>

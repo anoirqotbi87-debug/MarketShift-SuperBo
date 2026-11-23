@@ -21,6 +21,7 @@ import {
   connectBrokerAccount,
   deleteBrokerAccount,
   fetchBrokerAccounts,
+  fetchServerStatus,
   switchActiveBroker,
   testBrokerConnection,
 } from "@/lib/api";
@@ -109,8 +110,8 @@ export default function BrokerAccounts({ accountInfo }: BrokerAccountsProps) {
   const refresh = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const list = await fetchBrokerAccounts();
-      setBackendUp(true);
+      const [status, list] = await Promise.all([fetchServerStatus(), fetchBrokerAccounts()]);
+      setBackendUp(Boolean(status) || Boolean(accountInfo?.isConnected));
       setAccounts((list || []).map(toCard));
     } catch {
       setBackendUp(false);
@@ -260,7 +261,7 @@ export default function BrokerAccounts({ accountInfo }: BrokerAccountsProps) {
             votre compte de trading réel.
           </p>
           <p className="max-w-md text-xs leading-relaxed text-zinc-600">
-            Le bot s&apos;appuie sur le compte XM défini dans l&apos;environnement tant qu&apos;aucun
+            Le bot s&apos;appuie sur le compte configuré dans l&apos;environnement (.env) tant qu&apos;aucun
             compte n&apos;est ajouté ici. Le mot de passe est chiffré côté backend et jamais restitué.
           </p>
           <button
@@ -288,7 +289,7 @@ export default function BrokerAccounts({ accountInfo }: BrokerAccountsProps) {
       <div className="flex items-start gap-2 rounded-lg border border-zinc-800/60 bg-zinc-900/40 p-3">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
         <p className="text-[10px] leading-relaxed text-zinc-600">
-          Les mots de passe sont chiffrés au repos (PBKDF2 + chiffrement de flux authentifié,
+          Les mots de passe sont chiffrés au repos (AES-256-GCM + dérivation PBKDF2,
           clé dérivée du secret API) et jamais restitués par l&apos;API. Les appels de test MT5
           sont bornés à 4 secondes pour ne jamais bloquer la boucle du bot.
         </p>
