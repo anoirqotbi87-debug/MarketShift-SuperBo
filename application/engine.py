@@ -317,16 +317,16 @@ class Engine:
         self.is_ready = True
         SystemReadiness.set_broker_ready(True, "Connecteur connecté et compte récupéré")
         SystemReadiness.set_engine_ready(True, "Engine démarré; stockage validé")
-        self.running = True
-        self._thread = threading.Thread(target=self._run_async_loop_thread, daemon=True)
-        self._thread.start()
-
-        # Préchauffer le pool d'inférence ML (C2) avant le premier cycle M5
+        # Préchauffer le pool d'inférence ML (C2) AVANT de lancer la boucle de scan M5
         if hasattr(self, "ml_predictor") and hasattr(self.ml_predictor, "warmup"):
             try:
                 self.ml_predictor.warmup()
             except Exception as warmup_err:
                 logging.debug(f"[Engine] Warm-up ML ignoré : {warmup_err}")
+
+        self.running = True
+        self._thread = threading.Thread(target=self._run_async_loop_thread, daemon=True)
+        self._thread.start()
 
         # Démarrer l'auto-entraînement ML en arrière-plan
         self.ml_trainer.start_auto_retrain(self.connector, self.symbols)
