@@ -746,33 +746,37 @@ class Engine:
             f"Source: {signal.source}"
         )
 
-        # 4. Filtre ML — Garde-fous Palier C2 (Pool borné & timeout 500ms)
-        ml_timeout = float(getattr(Config, "ML_INFERENCE_TIMEOUT_SECONDS", 1.0) or 1.0)
-        validated_signal = await self.ml_predictor.filter_signal_async(
-            signal, df, timeout_seconds=ml_timeout
-        )
-        if not validated_signal:
-            logging.info(f"[Engine] 🤖 Signal {signal.direction.name} {symbol} rejeté par ML.")
-            return
-
-        # 5. Sanity Check RTS 6 (PreTradeValidator)
+        # 4. Garde-fous pré-ML (évite de saturer le pool C2 quand le bot ne peut pas ouvrir)
         if not self.state_manager.account:
             execution_metrics.record_pretrade_rejection("ACCOUNT_UNAVAILABLE")
             return
 
-        # --- Bloqueur de Pyramiding (Account Blow-up Protection) ---
-        has_open_position = any(p.symbol == symbol for p in self.state_manager.positions)
+        # --- Bloqueur de Pyramiding canonique (gère les alias broker ex: EURJPYm == EURJPY) ---
+        canonical_symbol = Config.canonicalize_symbol(symbol)
+        has_open_position = any(
+            Config.canonicalize_symbol(getattr(p, "symbol", "")) == canonical_symbol
+            for p in self.state_manager.positions
+        )
         if has_open_position:
             logging.info(f"[Engine] 🛡️ Rejet: Position déjà ouverte sur {symbol}. Pyramiding interdit.")
             execution_metrics.record_pretrade_rejection("PYRAMIDING_BLOCKED")
             return
-            
+
         # --- Limite d'Exposition Globale (configurable via MAX_CONCURRENT_TRADES, défaut 2) ---
         max_concurrent = max(1, int(getattr(Config, "MAX_CONCURRENT_TRADES", 2) or 2))
         bot_positions = [p for p in self.state_manager.positions if getattr(p, 'magic', 0) != 0]
         if len(bot_positions) >= max_concurrent:
             logging.info(f"[Engine] 🛡️ Rejet: Limite d'exposition globale atteinte (Max {max_concurrent} trades simultanés).")
             execution_metrics.record_pretrade_rejection("MAX_GLOBAL_EXPOSURE")
+            return
+
+        # 5. Filtre ML — Garde-fous Palier C2 (Pool borné & timeout)
+        ml_timeout = float(getattr(Config, "ML_INFERENCE_TIMEOUT_SECONDS", 1.0) or 1.0)
+        validated_signal = await self.ml_predictor.filter_signal_async(
+            signal, df, timeout_seconds=ml_timeout
+        )
+        if not validated_signal:
+            logging.info(f"[Engine] 🤖 Signal {signal.direction.name} {symbol} rejeté par ML.")
             return
 
         pip_size = StrategyBase.get_pip_size(symbol)
@@ -1524,7 +1528,13 @@ class Engine:
                         logging.warning("[Engine] ⏱️ Timeout (4s) sur trailing stop worker — modification SL ignorée ce tour.")
             except asyncio.CancelledError:
                 break
+            except RuntimeError as e:
+                if not self.running or "cannot schedule new futures after shutdown" in str(e).lower():
+                    break
+                logging.error(f"[Engine] Erreur Trailing Stop Worker: {e}")
             except Exception as e:
+                if not self.running:
+                    break
                 logging.error(f"[Engine] Erreur Trailing Stop Worker: {e}")
             await asyncio.sleep(2.0)
 
