@@ -132,14 +132,20 @@ class BrokerRouter(IBrokerConnector):
         return positions
 
     def _active_account_is_authorized(self) -> bool:
-        """Autorise les opérations uniquement sur le compte démo explicitement configuré."""
+        """Autorise les opérations uniquement sur le compte configuré (DEMO par défaut, ou REAL si ALLOW_REAL_TRADING=true)."""
         if not self.connected:
             return False
         try:
             from infrastructure.config import Config
             expected_login, _password, expected_server = Config.get_broker_credentials()
+            allow_real = bool(getattr(Config, "ALLOW_REAL_TRADING", False))
             account = self._active_broker.get_account_info()
-            if account is None or account.is_certified_demo is not True:
+            if account is None:
+                return False
+            mode_ok = (account.is_certified_demo is True) or (
+                allow_real and getattr(account, "trade_mode", -1) == 2
+            )
+            if not mode_ok:
                 return False
             return bool(
                 int(expected_login or 0) > 0
@@ -321,13 +327,19 @@ def create_connector_from_config(config: "AppConfig") -> IBrokerConnector:
             account_id=account_id,
             region=config.METAAPI_REGION,
         )
+        allow_real = bool(getattr(config, "ALLOW_REAL_TRADING", False))
         login, password, server = config.get_broker_credentials()
-        fallback = MT5Connector(login=login, password=password, server=server, enforce_demo_only=True)
+        fallback = MT5Connector(login=login, password=password, server=server, enforce_demo_only=not allow_real)
+        if allow_real:
+            logging.warning("[BrokerRouter] ⚠️ Mode RÉEL autorisé (ALLOW_REAL_TRADING=true) en Hybrid — contrôle strict login/serveur actif.")
         logging.info("[BrokerRouter] Mode Hybrid (MetaApi → MT5 fallback) sélectionné.")
         return BrokerRouter(primary=primary, fallback=fallback)
 
     else:  # "local_mt5" (par défaut)
+        allow_real = bool(getattr(config, "ALLOW_REAL_TRADING", False))
         login, password, server = config.get_broker_credentials()
-        connector = MT5Connector(login=login, password=password, server=server, enforce_demo_only=True)
+        connector = MT5Connector(login=login, password=password, server=server, enforce_demo_only=not allow_real)
+        if allow_real:
+            logging.warning("[BrokerRouter] ⚠️ Mode RÉEL autorisé (ALLOW_REAL_TRADING=true) — contrôle strict login/serveur actif.")
         logging.info("[BrokerRouter] Mode local MT5 sélectionné.")
         return connector

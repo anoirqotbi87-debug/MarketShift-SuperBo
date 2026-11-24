@@ -12,6 +12,10 @@ class AppConfig(BaseSettings):
         False,
         description="Autorise l'envoi d'ordres uniquement après validation stricte d'un compte broker DEMO; désactivé par défaut",
     )
+    ALLOW_REAL_TRADING: bool = Field(
+        False,
+        description="Autorise explicitement la connexion et le trading sur compte RÉEL (ex: Exness Real Cent) avec contrôle strict login/serveur; désactivé par défaut",
+    )
     BROKER_STATE_MAX_AGE_SECONDS: float = Field(90.0, ge=1.0, description="Âge maximal admis pour le snapshot complet compte/positions")
     API_SECRET_KEY: str = Field("")
     SQLITE_DB_PATH: str = Field("marketshift.db", description="Chemin unique de la base SQLite utilisée par toute l’application")
@@ -219,10 +223,6 @@ class AppConfig(BaseSettings):
     @staticmethod
     def canonicalize_symbol(symbol: str) -> str:
         s = (symbol or "").strip().upper()
-        if s.endswith("MICRO"):
-            s = s[:-5]
-        elif s.endswith("M") and len(s) > 3:
-            s = s[:-1]
         aliases = {
             "USTEC": "US100",
             "NAS100": "US100",
@@ -231,6 +231,12 @@ class AppConfig(BaseSettings):
             "GOLD": "XAUUSD",
             "XAGUSD": "SILVER",
         }
+        if s in aliases:
+            return aliases[s]
+        if s.endswith("MICRO"):
+            s = s[:-5]
+        elif (s.endswith("M") or s.endswith("C")) and len(s) > 3:
+            s = s[:-1]
         return aliases.get(s, s)
 
     def get_symbol_max_lot(self, symbol: str) -> Optional[float]:

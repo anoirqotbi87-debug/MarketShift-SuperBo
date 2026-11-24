@@ -34,6 +34,10 @@ class AccountInfo(BaseModel):
     def is_certified_demo(self) -> bool:
         return self.trade_mode == 0
 
+    @property
+    def is_certified_real(self) -> bool:
+        return self.trade_mode == 2
+
 class SystemReadiness:
     """
     Superviseur d'état et d'éligibilité opérationnelle globale (Palier A - Réserve 2).

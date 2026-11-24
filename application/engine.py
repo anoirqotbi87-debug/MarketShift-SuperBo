@@ -97,20 +97,28 @@ from ml.trainer import MLTrainer
 from ml.predictor import MLPredictor
 
 
-def validate_demo_account_context(account, expected_login: int, expected_server: str) -> bool:
-    """Valide strictement le compte attendu et sa certification démo, sans accès broker."""
+def validate_demo_account_context(
+    account,
+    expected_login: int,
+    expected_server: str,
+    allow_real: Optional[bool] = None,
+) -> bool:
+    """Valide strictement l'identité login/serveur du compte et son mode (DEMO par défaut, ou REAL si ALLOW_REAL_TRADING=true)."""
     if account is None:
         return False
     try:
         actual_login = int(account.login)
         actual_server = str(account.server).strip()
         is_certified_demo = account.is_certified_demo
+        trade_mode = getattr(account, "trade_mode", 0 if is_certified_demo is True else -1)
         expected_login = int(expected_login)
         expected_server = str(expected_server).strip()
     except (AttributeError, TypeError, ValueError):
         return False
+    real_allowed = bool(getattr(Config, "ALLOW_REAL_TRADING", False)) if allow_real is None else bool(allow_real)
+    mode_valid = (is_certified_demo is True) or (real_allowed and trade_mode == 2)
     return bool(
-        is_certified_demo is True
+        mode_valid
         and expected_login > 0
         and actual_login == expected_login
         and bool(expected_server)
@@ -1572,8 +1580,11 @@ class Engine:
     def _execute_order_with_pause_gate(self, payload: Dict[str, Any]):
         """Dernier contrôle fail-closed, atomique avec pause/Kill Switch, juste avant le broker."""
         with self._order_dispatch_lock:
-            if getattr(Config, "DEMO_TRADING_ENABLED", False) is not True:
-                logging.warning("[Engine] Dispatch broker refusé: DEMO_TRADING_ENABLED n'est pas explicitement activé.")
+            if (
+                getattr(Config, "DEMO_TRADING_ENABLED", False) is not True
+                and getattr(Config, "ALLOW_REAL_TRADING", False) is not True
+            ):
+                logging.warning("[Engine] Dispatch broker refusé: DEMO_TRADING_ENABLED / ALLOW_REAL_TRADING non activé.")
                 execution_metrics.record_pretrade_rejection("DEMO_TRADING_DISABLED")
                 return None
             if (

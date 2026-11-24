@@ -1456,10 +1456,13 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
 
-    if getattr(Config, "DEMO_TRADING_ENABLED", False) is not True:
+    if (
+        getattr(Config, "DEMO_TRADING_ENABLED", False) is not True
+        and getattr(Config, "ALLOW_REAL_TRADING", False) is not True
+    ):
         raise HTTPException(
             status_code=403,
-            detail="Soumission d'ordres démo désactivée: DEMO_TRADING_ENABLED doit être activé explicitement après vérification du compte.",
+            detail="Soumission d'ordres désactivée: DEMO_TRADING_ENABLED ou ALLOW_REAL_TRADING doit être activé explicitement.",
         )
 
     if _engine.kill_switch.is_triggered:
@@ -3239,9 +3242,13 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
         acc_server = str(acc.server or "").strip()
         acc_login = int(acc.login or 0)
         acc_type = str(acc.account_type or "").strip().upper()
+        allow_real = bool(getattr(Config, "ALLOW_REAL_TRADING", False))
         expected_login, _expected_password, expected_server = Config.get_broker_credentials()
-        if acc_type != "DEMO":
-            raise HTTPException(status_code=403, detail="Fail-Closed: seuls les comptes explicitement DEMO peuvent être activés")
+        if acc_type != "DEMO" and not (allow_real and acc_type == "REAL"):
+            raise HTTPException(
+                status_code=403,
+                detail="Fail-Closed: seuls les comptes explicitement DEMO peuvent être activés (activez ALLOW_REAL_TRADING=true pour un compte REAL)",
+            )
         if acc_login != int(expected_login or 0) or acc_server.casefold() != str(expected_server or "").strip().casefold():
             raise HTTPException(status_code=409, detail="Fail-Closed: le compte cible ne correspond pas à l'identité broker autorisée dans la configuration active")
 
@@ -3295,13 +3302,13 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
         from infrastructure.mt5_connector import MT5Connector
         from infrastructure.broker_router import BrokerRouter
 
-        target = MT5Connector(acc_login, password, acc_server, enforce_demo_only=True)
+        target = MT5Connector(acc_login, password, acc_server, enforce_demo_only=not allow_real)
         login_cfg = 0
         try:
             login_cfg = int(Config.XM_LOGIN) if Config.XM_LOGIN else 0
         except Exception:
             pass
-        fallback = MT5Connector(login_cfg, "", "", enforce_demo_only=True)
+        fallback = MT5Connector(login_cfg, "", "", enforce_demo_only=not allow_real)
 
         new_router = BrokerRouter(primary=target, fallback=fallback)
 
