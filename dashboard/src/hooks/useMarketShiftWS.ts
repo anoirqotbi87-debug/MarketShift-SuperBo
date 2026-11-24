@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WsSnapshot } from "@/types/trading";
-import { getConnection, getApiKey } from "@/lib/api";
+import { getConnection, getApiKey, notifyAuthError } from "@/lib/api";
 
 /**
  * Client WebSocket temps réel avec reconnexion exponentielle.
@@ -92,10 +92,8 @@ export function useMarketShiftWS() {
       if (apiKey) {
         ws.send(JSON.stringify({ type: "auth", api_key: apiKey }));
       }
-      setConnected(true);
-      retryRef.current = 0;
-      // Broadcast de snapshot toutes les 2s côté serveur ; on mesure la
-      // latence sur la réception d'un message après envoi d'un ping.
+      // On attend la validation effective (premier snapshot) avant de passer connected=true
+      // pour éviter le clignotement en cas de fermeture 1008 (clé API invalide).
       setTimeout(() => {
         if (ws.readyState === WebSocket.OPEN) {
           pendingLatencyAtRef.current = performance.now();
@@ -113,10 +111,21 @@ export function useMarketShiftWS() {
 
     ws.onmessage = (event) => {
       try {
-        const data = JSON.parse(event.data as string) as WsSnapshot;
-        // Le serveur envoie des messages { type: "ping" } sans payload utile.
-        if (!data || data.type === "ping") return;
+        const data = JSON.parse(event.data as string) as WsSnapshot & { type?: string };
+        if (!data || typeof data !== "object") return;
+        if (data.type === "ping") return;
+        if (data.type === "pong") {
+          if (pendingLatencyAtRef.current !== null) {
+            setLatencyMs(Math.round(performance.now() - pendingLatencyAtRef.current));
+            pendingLatencyAtRef.current = null;
+          }
+          return;
+        }
+        if (data.type !== "snapshot") return;
 
+        setConnected(true);
+        retryRef.current = 0;
+        notifyAuthError(null);
         setSnapshot(data);
         if (pendingLatencyAtRef.current !== null) {
           setLatencyMs(Math.round(performance.now() - pendingLatencyAtRef.current));
@@ -127,9 +136,15 @@ export function useMarketShiftWS() {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       setConnected(false);
       if (pingTimerRef.current) clearInterval(pingTimerRef.current);
+      // Code 1008 (Policy Violation) = clé API manquante ou invalide côté serveur :
+      // on affiche le bandeau d'authentification et on évite la boucle de reconnexion.
+      if (event.code === 1008) {
+        notifyAuthError(401);
+        return;
+      }
       scheduleReconnectRef.current();
     };
 

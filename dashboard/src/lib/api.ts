@@ -92,10 +92,10 @@ const LOCAL_PROFILE: ConnectionProfile = {
   wsUrl: "ws://localhost:8000/ws",
 };
 
-const DEFAULT_PROFILES: ConnectionProfile[] = [
-  ENV_PROFILE,
-  LOCAL_PROFILE,
-];
+const DEFAULT_PROFILES: ConnectionProfile[] =
+  ENV_PROFILE.apiUrl === LOCAL_PROFILE.apiUrl
+    ? [LOCAL_PROFILE]
+    : [ENV_PROFILE, LOCAL_PROFILE];
 
 let currentApiUrl = loadApiUrl();
 
@@ -165,10 +165,14 @@ type AuthErrorListener = (status: number | null) => void;
 const authErrorListeners = new Set<AuthErrorListener>();
 let lastAuthErrorStatus: number | null = null;
 
-function setAuthErrorStatus(status: number | null): void {
+export function notifyAuthError(status: number | null): void {
   if (lastAuthErrorStatus === status) return;
   lastAuthErrorStatus = status;
   authErrorListeners.forEach((cb) => cb(status));
+}
+
+function setAuthErrorStatus(status: number | null): void {
+  notifyAuthError(status);
 }
 
 /** Permet à l'UI d'afficher un bandeau clair lorsqu'une requête échoue en 401/403. */
@@ -231,7 +235,12 @@ async function requestWithTimeout<T>(
       },
       body: JSON.stringify(body),
     });
+    if (res.status === 401 || res.status === 403) {
+      setAuthErrorStatus(res.status);
+      return null;
+    }
     if (!res.ok) return null;
+    setAuthErrorStatus(null);
     return (await res.json()) as T;
   } catch {
     return null;
@@ -349,7 +358,12 @@ export async function startOptimize(params: {
       headers: key ? { "X-API-Key": key } : {},
       body: form,
     });
+    if (res.status === 401 || res.status === 403) {
+      setAuthErrorStatus(res.status);
+      return null;
+    }
     if (!res.ok) return null;
+    setAuthErrorStatus(null);
     return (await res.json()) as OptimizeJobResponse;
   } catch {
     return null;
@@ -390,7 +404,12 @@ export async function runBacktest(params: {
       headers: key ? { "X-API-Key": key } : {},
       body: form,
     });
+    if (res.status === 401 || res.status === 403) {
+      setAuthErrorStatus(res.status);
+      return null;
+    }
     if (!res.ok) return null;
+    setAuthErrorStatus(null);
     return (await res.json()) as BacktestReport;
   } catch {
     return null;
@@ -473,7 +492,12 @@ export async function retrainMlModel(): Promise<{ status?: string; error?: strin
         ...(key ? { "X-API-Key": key } : {}),
       },
     });
+    if (res.status === 401 || res.status === 403) {
+      setAuthErrorStatus(res.status);
+      return null;
+    }
     if (!res.ok) return null;
+    setAuthErrorStatus(null);
     return (await res.json()) as { status?: string; error?: string };
   } catch {
     return null;
