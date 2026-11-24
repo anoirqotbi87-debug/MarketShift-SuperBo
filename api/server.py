@@ -732,31 +732,66 @@ async def get_system_health(api_key: str = Depends(verify_api_key)):
 @app.get("/market-depth")
 async def get_market_depth(symbol: str = "EURUSD", api_key: str = Depends(verify_api_key)):
     """
-    Carnet d'ordres réel : prix central réel (bid/ask moyen) ; les niveaux
-    de profondeur ne sont pas exposés par l'API MT5 publique, donc seuls le
-    spread et les meilleurs prix sont retournés — aucune donnée synthétique.
+    Carnet d'ordres réel : prix central réel (bid/ask moyen) avec résolution
+    automatique des alias broker (ex: EURUSD -> EURUSDm, SILVER -> XAGUSDm).
+    Les niveaux de profondeur ne sont pas exposés par l'API MT5 publique, donc
+    seuls le prix médian, bid/ask et spread réels sont retournés — aucune donnée synthétique.
     Encapsulé dans un thread avec timeout 2s strict pour éliminer tout freeze socket MT5.
     """
     if not _engine or not _engine.connector:
         raise HTTPException(status_code=503, detail="Terminal MT5 non branché")
 
+    connector = _engine.connector
+
+    def _fetch_quote():
+        # Résolution dynamique de l'alias broker (BrokerRouter._active_broker ou connecteur direct)
+        active = getattr(connector, "_active_broker", connector)
+        resolved = symbol
+        if hasattr(active, "resolve_symbol"):
+            try:
+                r = active.resolve_symbol(symbol)
+                if r:
+                    resolved = r
+            except Exception:
+                resolved = symbol
+
+        try:
+            import MetaTrader5 as mt5
+            tick = mt5.symbol_info_tick(resolved)
+            if tick is None and resolved != symbol:
+                tick = mt5.symbol_info_tick(symbol)
+            if tick is None and "#" in symbol:
+                tick = mt5.symbol_info_tick(symbol.replace("#", ""))
+            if tick is not None and getattr(tick, "bid", 0) and getattr(tick, "ask", 0):
+                return float(tick.bid), float(tick.ask), resolved
+        except ImportError:
+            pass
+
+        # Fallback portable (ex: MetaApi ou connecteur fournissant bid/ask via get_symbol_info)
+        if hasattr(connector, "get_symbol_info"):
+            info = connector.get_symbol_info(symbol)
+            if info is not None:
+                bid = info.get("bid") if isinstance(info, dict) else getattr(info, "bid", None)
+                ask = info.get("ask") if isinstance(info, dict) else getattr(info, "ask", None)
+                if bid and ask:
+                    return float(bid), float(ask), resolved
+        return None
+
     try:
-        import MetaTrader5 as mt5
-
-        def _fetch_tick():
-            t = mt5.symbol_info_tick(symbol)
-            if t is None and "#" in symbol:
-                t = mt5.symbol_info_tick(symbol.replace("#", ""))
-            return t
-
-        tick = await asyncio.wait_for(asyncio.to_thread(_fetch_tick), timeout=2.0)
-        if tick is None:
+        quote = await asyncio.wait_for(asyncio.to_thread(_fetch_quote), timeout=2.0)
+        if quote is None:
             raise HTTPException(status_code=503, detail=f"Symbole {symbol} indisponible")
-        mid = (tick.bid + tick.ask) / 2.0
+        bid, ask, resolved_sym = quote
+        mid = (bid + ask) / 2.0
         return {
+            "symbol": symbol,
+            "resolvedSymbol": resolved_sym,
             "midPrice": round(mid, 5),
+            "bid": round(bid, 5),
+            "ask": round(ask, 5),
+            "spread": round(ask - bid, 5),
             "bids": [],
-            "asks": []
+            "asks": [],
         }
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail=f"Timeout MT5 dépassé (2.0s) pour {symbol}")
