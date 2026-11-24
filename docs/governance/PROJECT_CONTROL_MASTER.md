@@ -31,6 +31,7 @@ Branche de référence : `master`
 | R-02b | Création automatique de la table SQLite `audit_trail_events` + ancrage chaîné SHA-256 | PR #57 (`36a8c39`) | TERMINÉ |
 | C2 | Warm-up du `DedicatedInferencePool` au démarrage + `Config.ML_INFERENCE_TIMEOUT_SECONDS` | PR #58 (`8692bb7`) | TERMINÉ |
 | C1 | Verrou de corrélation multi-groupes (`PreTradeValidator`) + plafonds de lots par symbole (`Config` / `PositionSizer`) | PR #59 | TERMINÉ |
+| C3 | Télémétrie d'exécution enrichie (`p95`, slippage signé, ventilation par symbole, alerte `SLIPPAGE_ALERT_PIPS`) | PR #60 | TERMINÉ |
 
 ## 3. RISK_REGISTER (Risques résiduels suivis)
 
