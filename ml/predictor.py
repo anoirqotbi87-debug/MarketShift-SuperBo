@@ -81,6 +81,69 @@ class MLPredictor:
         except Exception:
             pass
 
+    def warmup(self, timeout_seconds: float = 5.0) -> int:
+        """
+        Préchauffe les workers du pool C2 au démarrage pour éviter les timeouts à froid
+        (chargement JIT/OpenMP/PyTorch au premier cycle M5).
+        """
+        if not ML_AVAILABLE or not getattr(self._trainer, "is_trained", False):
+            return 0
+
+        bundle = None
+        if hasattr(self._trainer, "get_active_bundle"):
+            bundle = self._trainer.get_active_bundle()
+        else:
+            xgb = getattr(self._trainer, "xgb_model", None)
+            scaler = getattr(self._trainer, "scaler", None)
+            cols = tuple(getattr(self._trainer, "FEATURE_COLUMNS", ()))
+            if xgb is not None and scaler is not None and cols:
+                bundle = ModelBundle(
+                    version_id="legacy_warmup",
+                    xgb_model=xgb,
+                    scaler=scaler,
+                    lstm_model=getattr(self._trainer, "lstm_model", None),
+                    feature_columns=cols,
+                    accuracy=0.62,
+                    sample_count=1000,
+                    loaded_at=time.time(),
+                )
+
+        if bundle is None or (hasattr(bundle, "validate") and not bundle.validate()):
+            return 0
+
+        n_cols = len(bundle.feature_columns)
+        if n_cols <= 0:
+            return 0
+
+        dummy_features = np.zeros((10, n_cols), dtype=float)
+        dummy_features.flags.writeable = False
+        compute_fn = getattr(self, "compute_isolated_inference", MLPredictor.compute_isolated_inference)
+
+        futures = []
+        for idx in range(self._pool.max_workers):
+            inp = InferenceInput(
+                request_id=f"warmup_{idx}_{uuid.uuid4().hex[:8]}",
+                symbol="WARMUP",
+                direction="BUY",
+                features_array=dummy_features,
+                deadline=time.monotonic() + timeout_seconds,
+            )
+            fut, err = self._pool.submit(inp, bundle, compute_fn)
+            if fut is not None and err is None:
+                futures.append(fut)
+
+        warmed = 0
+        for fut in futures:
+            try:
+                res = fut.result(timeout=timeout_seconds)
+                if res is not None and res.is_valid:
+                    warmed += 1
+            except Exception as exc:
+                logging.debug(f"[MLPredictor] Warm-up worker ignoré : {exc}")
+
+        logging.info(f"[MLPredictor] 🔥 Pool C2 préchauffé ({warmed}/{self._pool.max_workers} workers prêts).")
+        return warmed
+
     def shutdown(self, wait: bool = False) -> None:
         """Arrête proprement le pool d'inférence dédié (Palier C2)."""
         if hasattr(self, "_pool") and self._pool is not None:

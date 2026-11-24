@@ -321,6 +321,13 @@ class Engine:
         self._thread = threading.Thread(target=self._run_async_loop_thread, daemon=True)
         self._thread.start()
 
+        # Préchauffer le pool d'inférence ML (C2) avant le premier cycle M5
+        if hasattr(self, "ml_predictor") and hasattr(self.ml_predictor, "warmup"):
+            try:
+                self.ml_predictor.warmup()
+            except Exception as warmup_err:
+                logging.debug(f"[Engine] Warm-up ML ignoré : {warmup_err}")
+
         # Démarrer l'auto-entraînement ML en arrière-plan
         self.ml_trainer.start_auto_retrain(self.connector, self.symbols)
 
@@ -738,8 +745,9 @@ class Engine:
         )
 
         # 4. Filtre ML — Garde-fous Palier C2 (Pool borné & timeout 500ms)
+        ml_timeout = float(getattr(Config, "ML_INFERENCE_TIMEOUT_SECONDS", 1.0) or 1.0)
         validated_signal = await self.ml_predictor.filter_signal_async(
-            signal, df, timeout_seconds=0.500
+            signal, df, timeout_seconds=ml_timeout
         )
         if not validated_signal:
             logging.info(f"[Engine] 🤖 Signal {signal.direction.name} {symbol} rejeté par ML.")
