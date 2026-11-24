@@ -34,6 +34,7 @@ Branche de référence : `master`
 | C3 | Télémétrie d'exécution enrichie (`p95`, slippage signé, ventilation par symbole, alerte `SLIPPAGE_ALERT_PIPS`) | PR #60 | TERMINÉ |
 | C4 | Validation Walk-Forward purgée (`purged_walk_forward_indices`, `TimeSeriesSplit(gap=...)`, `balanced_accuracy`, `f1_score`) | PR #61 | TERMINÉ |
 | C5 | Parité backtest (`spread_pips`, `slippage_pips`, `commission_per_lot`, support `SignalAggregator`) | PR #62 | TERMINÉ |
+| C6 | Allocateur multi-stratégies adaptatif borné `[0.4x, 1.6x]` dans `SignalAggregator` | PR #63 | TERMINÉ |
 
 ## 3. RISK_REGISTER (Risques résiduels suivis)
 
