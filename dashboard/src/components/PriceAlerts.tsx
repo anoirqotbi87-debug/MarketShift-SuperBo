@@ -54,11 +54,11 @@ export default function PriceAlerts() {
         <span className="ml-auto font-mono text-[10px] text-zinc-500">{alerts.length} active(s)</span>
       </div>
 
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-12">
         <select
           value={symbol}
           onChange={(e) => setSymbol(e.target.value)}
-          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none"
+          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none sm:col-span-3"
         >
           {SYMBOLS.map((s) => (
             <option key={s} value={s}>
@@ -69,27 +69,28 @@ export default function PriceAlerts() {
         <select
           value={condition}
           onChange={(e) => setCondition(e.target.value as "ABOVE" | "BELOW")}
-          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none"
+          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none sm:col-span-3"
         >
-          <option value="ABOVE">Passe au-dessus</option>
-          <option value="BELOW">Passe en-dessous</option>
+          <option value="ABOVE">Au-dessus</option>
+          <option value="BELOW">En-dessous</option>
         </select>
         <input
           type="number"
           step="0.0001"
           value={target}
           onChange={(e) => setTarget(Number(e.target.value))}
-          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none"
+          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none sm:col-span-2"
         />
         <input
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Note (option)"
-          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-cyan-700 focus:outline-none"
+          placeholder="Note (opt.)"
+          className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-cyan-700 focus:outline-none sm:col-span-3"
         />
         <button
           onClick={addAlert}
-          className="rounded-md bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+          title="Ajouter une alerte"
+          className="col-span-2 inline-flex items-center justify-center rounded-md bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 sm:col-span-1"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>

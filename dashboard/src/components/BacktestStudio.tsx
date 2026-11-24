@@ -39,8 +39,10 @@ function CustomTooltip({ active, payload, label }: any) {
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-950/95 px-3 py-2 font-mono text-[11px] shadow-xl">
       <p className="text-zinc-400">{label}</p>
-      <p className="mt-1 text-cyan-300">Capital : {fmtUsd(row.equity)}</p>
-      <p className="text-zinc-500">Stratégie : {row.label}</p>
+      <p className="mt-1 text-cyan-300">Stratégie : {fmtUsd(row.equity)}</p>
+      {typeof row.buyHold === "number" && (
+        <p className="text-violet-300">Buy &amp; Hold : {fmtUsd(row.buyHold)}</p>
+      )}
     </div>
   );
 }
@@ -130,9 +132,11 @@ export default function BacktestStudio() {
     setRunning(false);
   };
 
-  const simulatedRows = curve.length > 0 && buyHold.length > 0
-    ? [...curve, ...buyHold]
-    : curve;
+  const chartRows = curve.map((pt, idx) => ({
+    time: pt.time,
+    equity: pt.equity,
+    buyHold: buyHold[idx]?.equity,
+  }));
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -277,7 +281,7 @@ export default function BacktestStudio() {
           )}
         </div>
 
-        {simulatedRows.length === 0 ? (
+        {chartRows.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center gap-2 text-zinc-600">
             <TrendingUp className="h-8 w-8 text-zinc-700" />
             <p className="text-sm">Aucun backtest exécuté.</p>
@@ -286,7 +290,7 @@ export default function BacktestStudio() {
         ) : (
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={simulatedRows} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+              <AreaChart data={chartRows} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
                 <defs>
                   <linearGradient id="bktGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.35} />
@@ -304,13 +308,15 @@ export default function BacktestStudio() {
                   tick={{ fill: "#71717a", fontSize: 10, fontFamily: "var(--font-jetbrains)" }}
                   tickLine={false}
                   axisLine={{ stroke: "#27272a" }}
+                  minTickGap={32}
                 />
                 <YAxis
                   stroke="#52525b"
                   tick={{ fill: "#71717a", fontSize: 10, fontFamily: "var(--font-jetbrains)" }}
                   tickLine={false}
                   axisLine={false}
-                  width={64}
+                  width={68}
+                  domain={["dataMin - 100", "dataMax + 100"]}
                   tickFormatter={(v) => fmtUsd(v)}
                 />
                 <Tooltip content={<CustomTooltip />} />
@@ -322,17 +328,19 @@ export default function BacktestStudio() {
                   strokeWidth={2}
                   fill="url(#bktGrad)"
                   dot={false}
+                  isAnimationActive={false}
                 />
                 {buyHold.length > 0 && (
                   <Area
                     type="monotone"
-                    dataKey="equity"
+                    dataKey="buyHold"
                     name="Buy & Hold"
                     stroke="#a78bfa"
                     strokeWidth={1.5}
                     strokeDasharray="4 4"
                     fill="url(#bhGrad)"
                     dot={false}
+                    isAnimationActive={false}
                   />
                 )}
               </AreaChart>
