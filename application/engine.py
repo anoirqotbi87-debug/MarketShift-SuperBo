@@ -128,7 +128,8 @@ class Engine:
         self.db = db_session
         self.pretrade_validator = PreTradeValidator(db_session=self.db)
         self.dynamic_ts = DynamicTrailingStop()
-        self.position_sizer = PositionSizer(db_session=self.db, min_risk_pct=0.005)
+        _kelly_floor = float(getattr(Config, 'KELLY_MIN_RISK_PCT', 0.0) or 0.0)
+        self.position_sizer = PositionSizer(db_session=self.db, min_risk_pct=_kelly_floor if _kelly_floor > 0 else 0.005)
         self.news_filter = NewsFilter(pause_before_min=30, pause_after_min=30)
 
         # Stocker les constantes MT5 à l'init pour éviter tout problème de scope
@@ -1307,11 +1308,13 @@ class Engine:
             if getattr(p, 'magic', 0) == 0:
                 continue
 
-            pip_size = StrategyBase.get_pip_size(p.symbol)
-            
-            # --- NOUVEAU : True Dynamic ATR pour le Trailing Stop ---
-            last_signal = getattr(self, 'latest_signals', {}).get(p.symbol)
-            if last_signal and getattr(last_signal, 'atr', 0.0) > 0:
+            canonical_sym = Config.canonicalize_symbol(p.symbol)
+            pip_size = StrategyBase.get_pip_size(canonical_sym)
+
+            # --- True Dynamic ATR pour le Trailing Stop (résolution canonique pour alias broker) ---
+            signals_map = getattr(self, 'latest_signals', {}) or {}
+            last_signal = signals_map.get(canonical_sym) or signals_map.get(p.symbol)
+            if last_signal and (getattr(last_signal, 'atr', None) or 0.0) > 0:
                 atr_value = last_signal.atr * multiplier
             else:
                 # Proxy de secours si l'ATR réel n'est pas dispo

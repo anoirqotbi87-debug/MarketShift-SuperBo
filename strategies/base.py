@@ -142,7 +142,7 @@ class StrategyBase(IStrategy):
             return 0.001    # Argent (XAGUSD ou SILVER)
         elif any(oil in s for oil in ['OIL', 'WTI', 'BRENT']):
             return 0.01     # Pétrole (USOIL, WTI)
-        elif any(idx in s for idx in ['US30', 'US100', 'US500', 'GER40', 'DAX', 'NAS', 'SPX', 'DJ30', 'DE40']):
+        elif any(idx in s for idx in ['US30', 'US100', 'US500', 'USTEC', 'GER40', 'DAX', 'NAS', 'SPX', 'DJ30', 'DE40', 'WALLSTREET']):
             return 1.0      # Indices boursiers (1 point)
         elif 'BTC' in s:
             return 1.0      # Bitcoin (1$ de pas)
