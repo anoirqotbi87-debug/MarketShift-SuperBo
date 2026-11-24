@@ -29,7 +29,7 @@ class PreTradeValidator:
         
         logging.info("[PreTradeValidator] Initialisé (Rate Limiting, Spread Check, Revenge Trading Protection)")
 
-    def validate_signal(self, signal: Signal, account: AccountInfo, current_spread_pips: float, open_positions: list = None) -> bool:
+    def validate_signal(self, signal: Signal, account: AccountInfo, current_spread_pips: float, open_positions: list = None, record_timestamp: bool = True) -> bool:
         """Exécute tous les sanity checks institutionnels, y compris le filtre de corrélation."""
         
         if not account:
@@ -155,14 +155,21 @@ class PreTradeValidator:
             execution_metrics.record_pretrade_rejection("RATE_LIMIT_MINUTE")
             return False
 
-        # --- Si tout est bon, on accepte le trade et on enregistre le timestamp ---
-        self._order_timestamps.append(now)
+        # --- Si tout est bon, on accepte le trade et on enregistre le timestamp si demandé ---
+        if record_timestamp:
+            self.record_order_timestamp(now)
         logging.info(f"[Validator] ✅ Signal {signal.symbol} {signal.direction.name} validé.")
         
         # Mise à jour du Cooldown (Analyse des derniers trades en BDD)
         self._check_consecutive_losses()
         
         return True
+
+    def record_order_timestamp(self, ts: Optional[float] = None) -> None:
+        """Enregistre un ordre réellement soumis pour l'Anti-Rafale et la limite/minute."""
+        now = ts if ts is not None else time.time()
+        self._order_timestamps = [t for t in self._order_timestamps if now - t < 60]
+        self._order_timestamps.append(now)
 
     def _check_consecutive_losses(self):
         """Vérifie si le bot subit une série de pertes et déclenche le cooldown."""

@@ -468,28 +468,43 @@ class MT5Connector(IBrokerConnector):
                     continue # On retente si l'API est lente
                     
                 pos = position[0]
-                min_dist = getattr(symbol_info, 'trade_stops_level', 0) * symbol_info.point
-                
-                # Ajustement de sécurité (StopsLevel protection)
+                stops_pts = max(
+                    getattr(symbol_info, 'trade_stops_level', 0) or 0,
+                    getattr(symbol_info, 'spread', 0) or 0,
+                )
+                min_dist = stops_pts * symbol_info.point
+
+                # Ajustement de sécurité (StopsLevel + spread protection)
                 if pos.type == mt5.POSITION_TYPE_BUY:
                     if (tick.bid - new_sl) < min_dist:
                         new_sl = tick.bid - min_dist
                 else:
                     if (new_sl - tick.ask) < min_dist:
                         new_sl = tick.ask + min_dist
-                
+
+                rounded_sl = round(float(new_sl), symbol_info.digits)
+                if pos.sl and abs(pos.sl - rounded_sl) < (symbol_info.point * 0.5):
+                    return False
+
                 request = {
                     "action": mt5.TRADE_ACTION_SLTP,
                     "symbol": symbol,
                     "position": ticket,
-                    "sl": round(float(new_sl), symbol_info.digits),
+                    "sl": rounded_sl,
                     "tp": pos.tp  # Préserver le TP existant !
                 }
                 result = mt5.order_send(request)
-                
+
+            if result is None:
+                continue
             if result.retcode == mt5.TRADE_RETCODE_DONE:
                 return True
-                
+            if result.retcode in (10011, 10016, 10025):
+                logging.warning(
+                    f"[MT5Connector] Modif SL position {ticket} ignorée ({result.retcode} - {result.comment})."
+                )
+                return False
+
             logging.error(f"[Retry {attempt+1}/3] Erreur modif SL position {ticket}: {result.retcode} - {result.comment}")
             time.sleep(0.5)
 

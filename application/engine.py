@@ -128,7 +128,7 @@ class Engine:
         self.db = db_session
         self.pretrade_validator = PreTradeValidator(db_session=self.db)
         self.dynamic_ts = DynamicTrailingStop()
-        self.position_sizer = PositionSizer(db_session=self.db)
+        self.position_sizer = PositionSizer(db_session=self.db, min_risk_pct=0.005)
         self.news_filter = NewsFilter(pause_before_min=30, pause_after_min=30)
 
         # Stocker les constantes MT5 à l'init pour éviter tout problème de scope
@@ -804,11 +804,12 @@ class Engine:
         try:
             is_valid = await asyncio.wait_for(
                 asyncio.to_thread(
-                    self.pretrade_validator.validate_signal, 
-                    validated_signal, 
-                    self.state_manager.account, 
+                    self.pretrade_validator.validate_signal,
+                    validated_signal,
+                    self.state_manager.account,
                     current_spread_pips,
-                    self.state_manager.positions
+                    self.state_manager.positions,
+                    False,
                 ),
                 timeout=10.0
             )
@@ -854,6 +855,11 @@ class Engine:
         except asyncio.TimeoutError:
             logging.warning(f"[Engine] ⏱️ Timeout (8s) sur compute_volume({symbol}) — signal ignoré.")
             execution_metrics.record_pretrade_rejection("VOLUME_TIMEOUT")
+            return
+
+        if volume <= 0:
+            logging.info(f"[Engine] Signal {symbol} ignoré : volume calculé nul ({volume}).")
+            execution_metrics.record_pretrade_rejection("ZERO_COMPUTED_VOLUME")
             return
 
         # 6.1 Validation Decimal exacte des contraintes de volume broker (fail-closed)
@@ -1010,6 +1016,8 @@ class Engine:
             'pre_existing_tickets': list(pre_tickets),
             'metadata': validated_signal.metadata
         }
+        if hasattr(self.pretrade_validator, "record_order_timestamp"):
+            self.pretrade_validator.record_order_timestamp()
         await self.order_queue.put(payload)
         logging.info(f"[Engine] ⚡ Ordre {validated_signal.direction.name} {volume} sur {symbol} mis en queue de routage asynchrone.")
 
