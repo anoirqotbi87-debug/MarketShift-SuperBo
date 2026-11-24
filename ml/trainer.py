@@ -85,7 +85,7 @@ try:
     from xgboost import XGBClassifier
     from sklearn.preprocessing import StandardScaler
     from sklearn.model_selection import train_test_split, GridSearchCV, TimeSeriesSplit
-    from sklearn.metrics import accuracy_score, confusion_matrix
+    from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score, confusion_matrix
     ML_AVAILABLE = True
 except ImportError:
     ML_AVAILABLE = False
@@ -306,6 +306,26 @@ class MLTrainer:
             logging.error(f"[MLTrainer] Erreur lors du ré-entraînement: {e}")
             return {"status": "error", "reason": str(e)}
 
+    @staticmethod
+    def purged_walk_forward_indices(
+        n_samples: int,
+        test_ratio: float = 0.2,
+        purge_gap: int = 5,
+    ) -> Tuple[slice, slice]:
+        """
+        Découpe temporelle Walk-Forward avec purge/embargo entre train et test
+        pour éliminer le chevauchement des horizons de labels (look-ahead leakage).
+        """
+        if n_samples < 10:
+            split = max(1, int(n_samples * (1.0 - test_ratio)))
+            return slice(0, split), slice(split, n_samples)
+
+        test_len = max(1, int(n_samples * test_ratio))
+        effective_gap = min(max(0, purge_gap), max(0, n_samples - test_len - 2))
+        train_end = n_samples - test_len - effective_gap
+        test_start = train_end + effective_gap
+        return slice(0, train_end), slice(test_start, n_samples)
+
     def _build_features(self, df: 'pd.DataFrame') -> 'pd.DataFrame':
         """
         Construit les features à partir des données OHLCV.
@@ -432,11 +452,14 @@ class MLTrainer:
             X = processed[self.FEATURE_COLUMNS].values
             y = processed['label'].values
 
-            from sklearn.model_selection import train_test_split, GridSearchCV, TimeSeriesSplit
-            
-            X_train, X_test, y_train, y_test = train_test_split(
-                X, y, test_size=0.2, shuffle=False  # Walk-Forward: Train on past, Test on future
+            from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
+
+            purge_gap = max(1, int(getattr(self, "PREDICTION_HORIZON", 5) or 5))
+            train_idx, test_idx = self.purged_walk_forward_indices(
+                len(X), test_ratio=0.2, purge_gap=purge_gap
             )
+            X_train, X_test = X[train_idx], X[test_idx]
+            y_train, y_test = y[train_idx], y[test_idx]
 
             scaler = StandardScaler()
             X_train_s = scaler.fit_transform(X_train)
@@ -454,7 +477,8 @@ class MLTrainer:
                 'max_depth': [3, 5],
                 'learning_rate': [0.05, 0.1]
             }
-            tscv = TimeSeriesSplit(n_splits=3) # Empêche le look-ahead bias dans la validation croisée
+            cv_gap = min(purge_gap, max(0, (len(X_train) // 5) - 1))
+            tscv = TimeSeriesSplit(n_splits=3, gap=cv_gap) # WFO purgé anti look-ahead bias
             xgb = XGBClassifier(
                 eval_metric='logloss', 
                 random_state=42,
@@ -499,9 +523,11 @@ class MLTrainer:
             else:
                 logging.info("[MLTrainer] PyTorch non disponible : Entraînement en mode XGBoost pur.")
 
-            # Évaluation XGBoost sur test set
+            # Évaluation Out-of-Sample XGBoost sur test set purgé
             preds = best_xgb.predict(X_test_s)
             accuracy = float(accuracy_score(y_test, preds))
+            bal_accuracy = float(balanced_accuracy_score(y_test, preds))
+            f1 = float(f1_score(y_test, preds, zero_division=0))
             min_accuracy = float(getattr(Config, 'ML_MIN_ACCURACY', 0.55))
 
             # Quality Gate : vérification de l'accuracy minimale
@@ -546,6 +572,9 @@ class MLTrainer:
                 import json
                 meta = {
                     "accuracy": float(accuracy),
+                    "balanced_accuracy": float(bal_accuracy),
+                    "f1_score": float(f1),
+                    "purge_gap_bars": int(purge_gap),
                     "sample_count": int(len(processed)),
                     "last_trained": self._last_trained,
                     "confusion_matrix": cm,
@@ -571,7 +600,7 @@ class MLTrainer:
 
             logging.info(
                 f"[MLTrainer] ✅ Modèle Ensemble (XGB+LSTM) entraîné et validé — Samples: {len(processed)} | "
-                f"XGB Accuracy: {accuracy:.1%} | Dernière MAJ: {self._last_trained}"
+                f"XGB Acc: {accuracy:.1%} | BalAcc: {bal_accuracy:.1%} | F1: {f1:.2f} | Purge: {purge_gap}b | MAJ: {self._last_trained}"
             )
             return True
 
