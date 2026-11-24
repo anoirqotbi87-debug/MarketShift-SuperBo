@@ -145,16 +145,40 @@ class MLTrainer:
         self._running = False
         self._load_models()
 
+    @staticmethod
+    def _xgb_latest_mtime() -> float:
+        """Retourne le mtime le plus récent entre xgb_model.json (format natif) et xgb_model.pkl (legacy)."""
+        mtimes = []
+        for fname in ("xgb_model.json", "xgb_model.pkl"):
+            fpath = os.path.join(MODEL_DIR, fname)
+            if os.path.exists(fpath):
+                mtimes.append(os.path.getmtime(fpath))
+        return max(mtimes) if mtimes else 0.0
+
     def _load_models(self) -> None:
-        """Charge les modèles sauvegardés au démarrage pour éviter de trader à l'aveugle."""
+        """Charge les modèles sauvegardés au démarrage (format natif XGBoost JSON prioritaire, auto-migration depuis .pkl)."""
         if not ML_AVAILABLE: return
         try:
-            xgb_path = os.path.join(MODEL_DIR, "xgb_model.pkl")
+            xgb_json_path = os.path.join(MODEL_DIR, "xgb_model.json")
+            xgb_pkl_path = os.path.join(MODEL_DIR, "xgb_model.pkl")
             scaler_path = os.path.join(MODEL_DIR, "scaler.pkl")
             lstm_path = os.path.join(MODEL_DIR, "lstm_model.pt")
-            
-            if os.path.exists(xgb_path) and os.path.exists(scaler_path):
-                self._xgb_model = joblib.load(xgb_path)
+
+            has_xgb = os.path.exists(xgb_json_path) or os.path.exists(xgb_pkl_path)
+            if has_xgb and os.path.exists(scaler_path):
+                if os.path.exists(xgb_json_path):
+                    xgb_model = XGBClassifier()
+                    xgb_model.load_model(xgb_json_path)
+                    self._xgb_model = xgb_model
+                else:
+                    # Rétro-compatibilité : charge l'ancien pickle et migre automatiquement vers JSON natif
+                    self._xgb_model = joblib.load(xgb_pkl_path)
+                    if hasattr(self._xgb_model, "save_model"):
+                        try:
+                            self._xgb_model.save_model(xgb_json_path)
+                            logging.info("[MLTrainer] 🔄 Modèle XGBoost migré automatiquement vers xgb_model.json (format natif).")
+                        except Exception as mig_err:
+                            logging.warning(f"[MLTrainer] Auto-migration xgb_model.json ignorée: {mig_err}")
                 self._scaler = joblib.load(scaler_path)
                 
                 # Load PyTorch LSTM si disponible
@@ -217,10 +241,7 @@ class MLTrainer:
 
     def _auto_retrain_loop(self) -> None:
         """Surveille le disque pour recharger les modèles (Hot-Reload) et lance les Workers toutes les 4h."""
-        xgb_path = os.path.join(MODEL_DIR, "xgb_model.pkl")
-        last_mtime = 0
-        if os.path.exists(xgb_path):
-            last_mtime = os.path.getmtime(xgb_path)
+        last_mtime = self._xgb_latest_mtime()
             
         last_train_time = time.time()
         
@@ -238,13 +259,12 @@ class MLTrainer:
                 last_train_time = now
                 
             # 2. Hot-Reloading: Les modèles sur le disque ont-ils été mis à jour par le ML-Worker ?
-            if os.path.exists(xgb_path):
-                current_mtime = os.path.getmtime(xgb_path)
-                if current_mtime > last_mtime:
-                    logging.info("[MLTrainer] 🔄 Nouveaux modèles détectés sur le disque. Hot-Reloading instantané...")
-                    time.sleep(2) # Laisser le temps au ML-Worker de finir l'écriture disque
-                    self._load_models()
-                    last_mtime = current_mtime
+            current_mtime = self._xgb_latest_mtime()
+            if current_mtime > last_mtime:
+                logging.info("[MLTrainer] 🔄 Nouveaux modèles détectés sur le disque. Hot-Reloading instantané...")
+                time.sleep(2) # Laisser le temps au ML-Worker de finir l'écriture disque
+                self._load_models()
+                last_mtime = current_mtime
                     
             # Check léger toutes les 10 secondes
             time.sleep(10)
@@ -515,7 +535,10 @@ class MLTrainer:
 
             # Persistance sur disque
             try:
-                joblib.dump(best_xgb, os.path.join(MODEL_DIR, "xgb_model.pkl"))
+                if hasattr(best_xgb, "save_model"):
+                    best_xgb.save_model(os.path.join(MODEL_DIR, "xgb_model.json"))
+                else:
+                    joblib.dump(best_xgb, os.path.join(MODEL_DIR, "xgb_model.pkl"))
                 joblib.dump(scaler, os.path.join(MODEL_DIR, "scaler.pkl"))
                 if TORCH_AVAILABLE and torch is not None and lstm_model is not None:
                     torch.save(lstm_model.state_dict(), os.path.join(MODEL_DIR, "lstm_model.pt"))
