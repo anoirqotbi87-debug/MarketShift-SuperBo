@@ -146,13 +146,15 @@ export function simulateEquityCurve(
   finalPnl: number,
   label: string,
   seedOffset = 0,
+  initialCapital = 10000,
 ): Array<{ time: string; equity: number; label: string }> {
   const out: Array<{ time: string; equity: number; label: string }> = [];
-  let v = 10000;
-  const target = 10000 + finalPnl;
+  let v = initialCapital;
+  const target = initialCapital + finalPnl;
   const now = Date.now();
+  const dayMs = 86_400_000;
   for (let i = 0; i < nPoints; i++) {
-    const t = now - (nPoints - i) * 3600_000;
+    const t = now - (nPoints - 1 - i) * dayMs;
     // Random walk + drift vers la cible.
     const drift = (target - v) / Math.max(1, nPoints - i);
     const noise = Math.sin(i * 12.9898 + seedOffset * 78.233) % 1;

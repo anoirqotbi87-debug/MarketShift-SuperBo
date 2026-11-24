@@ -112,8 +112,8 @@ export default function BacktestStudio() {
     // Simulation client si pas de fichier ou backend injoignable.
     const nPoints = period === "1 mois" ? 30 : period === "3 mois" ? 90 : 260;
     const pnl = period === "1 mois" ? 420 : period === "3 mois" ? 1250 : 3200;
-    const simCurve = simulateEquityCurve(nPoints, pnl, "Stratégie", 0);
-    const bh = simulateEquityCurve(nPoints, Math.round(pnl * 0.42), "Buy & Hold", 7);
+    const simCurve = simulateEquityCurve(nPoints, pnl, "Stratégie", 0, capital);
+    const bh = simulateEquityCurve(nPoints, Math.round(pnl * 0.42), "Buy & Hold", 7, capital);
     setCurve(simCurve);
     setBuyHold(bh);
     setReport({
@@ -290,7 +290,7 @@ export default function BacktestStudio() {
         ) : (
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartRows} margin={{ top: 8, right: 12, bottom: 0, left: 4 }}>
+              <AreaChart data={chartRows} margin={{ top: 8, right: 24, bottom: 0, left: 4 }}>
                 <defs>
                   <linearGradient id="bktGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.35} />

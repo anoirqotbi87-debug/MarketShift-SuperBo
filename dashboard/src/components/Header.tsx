@@ -94,9 +94,9 @@ export default function Header({
             <Activity className="h-5 w-5 text-emerald-400" />
           </div>
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 whitespace-nowrap text-sm font-semibold tracking-wide text-zinc-100">
-              <span>MarketShift</span>
-              <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
+            <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-wide text-zinc-100">
+              <span className="shrink-0">MarketShift</span>
+              <span className="truncate rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400" title={title ?? "SUPERBOT"}>
                 {title ?? "SUPERBOT"}
               </span>
             </h1>
