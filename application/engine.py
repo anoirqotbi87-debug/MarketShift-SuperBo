@@ -268,11 +268,18 @@ class Engine:
             self.notifier.start()
 
         # 1. Initialize MT5 in the MAIN thread (prevents deadlock)
+        connect_failure_detail = "Initial connection attempt failed or was refused by safety policy"
         try:
             broker_connected = self.connector.connect()
         except Exception as connect_error:
             broker_connected = False
-            logging.error(f"[Engine] Connexion broker refusée/échouée: {type(connect_error).__name__}")
+            err_msg = str(connect_error).strip()
+            logging.error(
+                f"[Engine] Connexion broker refusée/échouée: {type(connect_error).__name__}"
+                + (f" — {err_msg}" if err_msg else "")
+            )
+            if err_msg:
+                connect_failure_detail = f"{connect_failure_detail} ({type(connect_error).__name__}: {err_msg[:220]})"
         if not broker_connected:
             SystemReadiness.set_broker_ready(False, "Échec ou refus de connexion initiale")
             SystemReadiness.set_engine_ready(False, "Démarrage refusé: broker indisponible ou non autorisé")
@@ -282,7 +289,7 @@ class Engine:
                     self.notifier.notify_critical_event(
                         "MT5_DISCONNECT",
                         reason="Engine failed to connect to broker during startup (Main Thread)",
-                        details="Initial connection attempt failed or was refused by safety policy"
+                        details=connect_failure_detail
                     )
                 except Exception as notif_err:
                     logging.error(f"[Engine] Erreur dispatch MT5_DISCONNECT: {notif_err}")
