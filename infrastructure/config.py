@@ -97,7 +97,7 @@ class AppConfig(BaseSettings):
     METAAPI_REGION: str = Field(default="vint-hill", description="MetaApi Provisioning Region")
 
     # ── Cloud vs Local Timeouts (B-02) ───────────────────────────────────────
-    ORDER_EXECUTION_TIMEOUT_LOCAL: float = Field(default=4.0, ge=1.0)
+    ORDER_EXECUTION_TIMEOUT_LOCAL: float = Field(default=8.0, ge=1.0)
     ORDER_EXECUTION_TIMEOUT_CLOUD: float = Field(default=12.0, ge=1.0)
     DATA_FETCH_TIMEOUT_LOCAL: float = Field(default=5.0, ge=1.0)
     DATA_FETCH_TIMEOUT_CLOUD: float = Field(default=15.0, ge=1.0)

@@ -108,3 +108,70 @@ def test_canonicalize_symbol_handles_exness_cent_c_suffix():
     assert Config.canonicalize_symbol("BTCUSDc") == "BTCUSD"
     assert Config.canonicalize_symbol("USTEC") == "US100"
     assert Config.canonicalize_symbol("USDCAD") == "USDCAD"
+
+
+def test_execute_order_handles_none_result_without_crashing(monkeypatch):
+    import infrastructure.mt5_connector as mod
+
+    fake_mt5 = SimpleNamespace(
+        initialize=lambda **kwargs: True,
+        symbol_info=lambda s: SimpleNamespace(
+            visible=True, volume_min=0.01, volume_max=100.0, volume_step=0.01,
+            point=0.0001, trade_stops_level=0, filling_mode=2,
+        ),
+        symbol_info_tick=lambda s: SimpleNamespace(ask=1.1000, bid=1.0998),
+        order_send=lambda req: None,
+        last_error=lambda: (-1, "IPC timeout"),
+        ORDER_TYPE_BUY=0,
+        ORDER_TYPE_SELL=1,
+        ORDER_TIME_GTC=0,
+        ORDER_FILLING_FOK=0,
+        ORDER_FILLING_IOC=1,
+        TRADE_ACTION_DEAL=1,
+        TRADE_RETCODE_INVALID_FILL=10030,
+        TRADE_RETCODE_DONE=10009,
+    )
+    monkeypatch.setattr(mod, "mt5", fake_mt5)
+    conn = MT5Connector(login=253754374, password="x", server="Exness-MT5Real34", enforce_demo_only=False)
+    conn.connected = True
+    monkeypatch.setattr(conn, "resolve_symbol", lambda s: s)
+
+    from core.interfaces import OrderType
+    assert conn.execute_order("EURJPY", OrderType.BUY, 0.03, sl=1.0950, tp=1.1100) is None
+
+
+def test_execute_order_autodetects_fok_filling_mode(monkeypatch):
+    import infrastructure.mt5_connector as mod
+
+    sent_requests = []
+    fake_mt5 = SimpleNamespace(
+        initialize=lambda **kwargs: True,
+        symbol_info=lambda s: SimpleNamespace(
+            visible=True, volume_min=0.01, volume_max=100.0, volume_step=0.01,
+            point=0.0001, trade_stops_level=0, filling_mode=1,  # FOK only
+        ),
+        symbol_info_tick=lambda s: SimpleNamespace(ask=1.1000, bid=1.0998),
+        order_send=lambda req: (
+            sent_requests.append(dict(req)),
+            SimpleNamespace(retcode=10009, order=555, price=1.1000, volume=0.03, comment="done"),
+        )[1],
+        last_error=lambda: (0, "ok"),
+        ORDER_TYPE_BUY=0,
+        ORDER_TYPE_SELL=1,
+        ORDER_TIME_GTC=0,
+        ORDER_FILLING_FOK=0,
+        ORDER_FILLING_IOC=1,
+        TRADE_ACTION_DEAL=1,
+        TRADE_RETCODE_INVALID_FILL=10030,
+        TRADE_RETCODE_DONE=10009,
+    )
+    monkeypatch.setattr(mod, "mt5", fake_mt5)
+    conn = MT5Connector(login=253754374, password="x", server="Exness-MT5Real34", enforce_demo_only=False)
+    conn.connected = True
+    monkeypatch.setattr(conn, "resolve_symbol", lambda s: s)
+
+    from core.interfaces import OrderType
+    res = conn.execute_order("EURJPY", OrderType.BUY, 0.03, sl=1.0950, tp=1.1100)
+    assert res is not None and res["ticket"] == 555
+    assert len(sent_requests) == 1
+    assert sent_requests[0]["type_filling"] == 0  # ORDER_FILLING_FOK chosen on first try
