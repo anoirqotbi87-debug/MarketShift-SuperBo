@@ -890,20 +890,29 @@ def get_news_events(api_key: str = Depends(verify_api_key)):
 
 @app.get("/positions")
 def get_positions(api_key: str = Depends(verify_api_key)):
-    if not _engine:
+    if not _engine or not getattr(_engine, "state_manager", None):
         return []
     res = []
     for p in _engine.state_manager.positions:
-        notional = (p.price_open * p.volume * 100000.0) if ("JPY" not in p.symbol and "BTC" not in p.symbol and "GOLD" not in p.symbol and "XAU" not in p.symbol) else (p.price_open * p.volume)
+        open_price = getattr(p, "open_price", getattr(p, "price_open", 0.0))
+        current_price = getattr(p, "current_price", getattr(p, "price_current", 0.0))
+        raw_type = getattr(p, "type", None)
+        if hasattr(raw_type, "name"):
+            pos_type = raw_type.name
+        elif isinstance(raw_type, str):
+            pos_type = raw_type.upper()
+        else:
+            pos_type = "BUY" if raw_type == 0 else "SELL"
+        notional = (open_price * p.volume * 100000.0) if ("JPY" not in p.symbol and "BTC" not in p.symbol and "GOLD" not in p.symbol and "XAU" not in p.symbol) else (open_price * p.volume)
         profit_total = p.profit + getattr(p, 'commission', 0.0) + getattr(p, 'swap', 0.0)
         pnl_pct = round((profit_total / notional * 100.0), 2) if notional > 0 else 0.0
         res.append({
             "ticket":       p.ticket,
             "symbol":       p.symbol,
-            "type":         "BUY" if p.type == 0 else "SELL",
+            "type":         pos_type,
             "lots":         p.volume,
-            "openPrice":    p.price_open,
-            "currentPrice": p.price_current,
+            "openPrice":    open_price,
+            "currentPrice": current_price,
             "pnl":          profit_total,
             "pnlPct":       pnl_pct,
             "stopLoss":     p.sl,
