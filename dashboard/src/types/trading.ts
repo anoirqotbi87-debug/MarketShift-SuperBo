@@ -364,7 +364,12 @@ export interface MarketDepthLevel {
 }
 
 export interface MarketDepthData {
+  symbol?: string;
+  resolvedSymbol?: string;
   midPrice: number;
+  bid?: number;
+  ask?: number;
+  spread?: number;
   bids: MarketDepthLevel[];
   asks: MarketDepthLevel[];
 }
@@ -440,12 +445,18 @@ export interface PredictResponse {
 
 export interface MarketOverviewEntry {
   symbol: string;
+  resolvedSymbol?: string;
   price: number;
+  currentPrice?: number;
   changeUsd: number;
   changePct: number;
+  change24hPct?: number;
   high24h: number;
   low24h: number;
-  volume: number;
+  volume?: number;
+  digits?: number;
+  spreadPips?: number;
+  history24h?: Array<{ time: string; price: number }>;
   signal?: "BUY" | "SELL" | "NEUTRAL" | "WAIT";
 }
 
