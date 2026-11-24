@@ -22,6 +22,7 @@ interface RiskMetricsPanelProps {
   snapshot: WsSnapshot;
   equityCurve: EquityPoint[];
   maxConcurrentTrades?: number;
+  connected?: boolean;
 }
 
 /** Métadonnées explicatives pour chaque règle de rejet RTS 6 / PreTrade */
@@ -92,7 +93,7 @@ const REJECTION_DESCRIPTIONS: Record<
 };
 
 /** Surveillance de risque institutionnelle temps réel et audit RTS 6 (MiFID II). */
-export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentTrades }: RiskMetricsPanelProps) {
+export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentTrades, connected = false }: RiskMetricsPanelProps) {
   const { account, positions, executionMetrics } = snapshot;
   const [resetting, setResetting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -147,7 +148,7 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
   };
 
   const hasAccountMargin = Boolean(account && account.equity > 0 && stats.marginLevelPct > 0);
-  const hasTelemetry = Boolean(executionMetrics);
+  const hasTelemetry = Boolean(connected && executionMetrics);
   const ddColor = stats.maxDd > 25 ? "text-rose-400" : stats.maxDd > 15 ? "text-orange-400" : "text-emerald-400";
   const marginColor = !hasAccountMargin
     ? "text-zinc-400"

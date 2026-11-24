@@ -221,7 +221,7 @@ export default function DashboardPage() {
 
             {view === "config" && (
               <>
-                <RiskMetricsPanel snapshot={snapshot} equityCurve={equity1D} maxConcurrentTrades={maxConcurrentTrades} />
+                <RiskMetricsPanel snapshot={snapshot} equityCurve={equity1D} maxConcurrentTrades={maxConcurrentTrades} connected={connected} />
                 <ConfigPanel />
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <KellySizer snapshot={snapshot} />
