@@ -26,7 +26,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
   for (const p of equityCurve) {
     if (p.equity > peak) peak = p.equity;
     const dd = peak > 0 ? ((peak - p.equity) / peak) * 100 : 0;
-    if (dd > drawdownPct) drawdownPct = dd;
+    drawdownPct = dd;
     if (dd > maxDrawdownPct) maxDrawdownPct = dd;
   }
 
@@ -34,7 +34,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
     maxDrawdownPct > 25 ? "text-rose-400" : maxDrawdownPct > 15 ? "text-orange-400" : "text-emerald-400";
 
   const marginUsedPct =
-    account && account.equity > 0 ? Math.min(100, ((account.balance - account.freeMargin) / account.equity) * 100) : 0;
+    account && account.equity > 0 ? Math.min(100, Math.max(0, ((account.equity - account.freeMargin) / account.equity) * 100)) : 0;
 
   const dailyPnL = account?.dailyPnL ?? 0;
   const unrealized = snapshot.positions.reduce((acc, p) => acc + p.pnl, 0);
@@ -55,7 +55,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
     {
       label: "P&L Journalier",
       value: `${dailyPnL >= 0 ? "+" : ""}${fmtUsd(dailyPnL)}`,
-      sub: `${(account?.dailyPnLPct ?? 0) >= 0 ? "+" : ""}${fmtUsd(dailyPnL)} (${(account?.dailyPnLPct ?? 0).toFixed(2)}%)`,
+      sub: `${(account?.dailyPnLPct ?? 0) >= 0 ? "+" : ""}${(account?.dailyPnLPct ?? 0).toFixed(2)}% du capital`,
       icon: dailyPnL >= 0 ? <TrendingUp className="h-4 w-4 text-emerald-400" /> : <TrendingDown className="h-4 w-4 text-rose-400" />,
       accent: dailyColor,
     },
@@ -83,7 +83,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
     {
       label: "Profit Factor",
       value: profitFactor > 900 ? "∞" : profitFactor.toFixed(2),
-      sub: `Expectancy ${fmt(kpi?.expectancy ?? 0)} $`,
+      sub: `Expectancy ${fmt(kpi?.expectancy ?? 0)} $ · R/R ${(kelly.rrRatio ?? 0).toFixed(2)}`,
       icon: <Scale className="h-4 w-4 text-amber-400" />,
       accent: "text-zinc-100",
     },

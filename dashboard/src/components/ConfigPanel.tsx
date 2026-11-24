@@ -58,7 +58,7 @@ const PROFILES: ProfilePreset[] = [
       sl_multiplier: 1.2,
       tp_multiplier: 1.8,
       risk_percent: 0.01,
-      ml_confidence_threshold: 0.55,
+      ml_confidence_threshold: 0.58,
     },
   },
   {
@@ -134,7 +134,7 @@ const Slider = memo(function Slider({ label, value, min, max, step, suffix = "",
       <div className="mb-1 flex items-center justify-between">
         <span className="text-[11px] text-zinc-400">{label}</span>
         <span className="font-mono text-[11px] font-semibold text-cyan-300">
-          {suffix === "¥"
+          {suffix === "ratio"
             ? value.toFixed(1)
             : suffix === "%"
               ? `${Math.round(value * 100)}%`
@@ -447,11 +447,11 @@ export default function ConfigPanel() {
               onChange={(v) => setSettings({ ...settings, risk_percent: v })}
             />
             <Slider
-              label="Seuil de confiance ML"
+              label="Seuil de confiance ML (58%–95%)"
               value={settings.ml_confidence_threshold}
-              min={0.4}
-              max={0.8}
-              step={0.02}
+              min={0.58}
+              max={0.95}
+              step={0.01}
               suffix="%"
               onChange={(v) => setSettings({ ...settings, ml_confidence_threshold: v })}
             />
@@ -498,7 +498,7 @@ export default function ConfigPanel() {
               min={0}
               max={1}
               step={0.1}
-              suffix="¥"
+              suffix="ratio"
               onChange={(v) => {
                 setSmcWeight(v);
                 setAmdWeight(round1(Math.max(0, 1 - v)));
@@ -510,7 +510,7 @@ export default function ConfigPanel() {
               min={0}
               max={1}
               step={0.1}
-              suffix="¥"
+              suffix="ratio"
               onChange={(v) => {
                 setAmdWeight(v);
                 setSmcWeight(round1(Math.max(0, 1 - v)));
@@ -562,8 +562,7 @@ export default function ConfigPanel() {
             />
           </div>
           <p className="mt-3 text-[10px] leading-relaxed text-zinc-500">
-            Les signaux ML dont le score de sentiment news est inférieur à ce seuil sont rejetés par
-            le PreTradeValidator pour éviter les annonces à haute volatilité.
+            Préférence locale (navigateur) : le filtre macro ForexFactory côté serveur reste piloté par le moteur.
           </p>
         </section>
       </div>

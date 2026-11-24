@@ -15,7 +15,8 @@ interface AnalyticsViewProps {
 
 /** Vue Analytics — réunit market overview, carnet d'ordres, news, infra et répartition. */
 export default function AnalyticsView({ snapshot }: AnalyticsViewProps) {
-  const [depthSymbol] = useState("EURUSD");
+  const [depthSymbol, setDepthSymbol] = useState("EURUSD");
+  const depthSymbols = snapshot.availableSymbols?.length ? snapshot.availableSymbols : ["EURUSD", "GBPUSD", "USDJPY", "GOLD", "US30", "US100", "BTCUSD", "ETHUSD", "SOLUSD"];
   const [tab, setTab] = useState<"market" | "depth" | "news" | "infra">("market");
 
   return (
@@ -25,6 +26,18 @@ export default function AnalyticsView({ snapshot }: AnalyticsViewProps) {
           <Activity className="h-4 w-4 text-cyan-400" />
           Sous-vues analytiques
         </span>
+        {(tab === "market" || tab === "depth") && (
+          <select
+            aria-label="Symbole du carnet d'ordres"
+            value={depthSymbol}
+            onChange={(e) => setDepthSymbol(e.target.value)}
+            className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none"
+          >
+            {depthSymbols.map((sym) => (
+              <option key={sym} value={sym}>{sym}</option>
+            ))}
+          </select>
+        )}
         <div className="ml-auto flex gap-1 rounded-lg border border-zinc-800 bg-zinc-900/60 p-1">
           {(["market", "depth", "news", "infra"] as const).map((t) => (
             <button
