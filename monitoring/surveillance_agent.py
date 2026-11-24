@@ -96,6 +96,9 @@ class SurveillanceAgent:
         self.last_wfo_date = None
         # Mode supervision par défaut : le WFO propose les paramètres sans les appliquer
         self.auto_apply_wfo = auto_apply_wfo
+        # Ancrage HMAC périodique du journal d'audit (R-02, fail-safe non bloquant)
+        self._last_anchor_ts: float = 0.0
+        self.anchor_interval_seconds: float = 3600.0
 
         logging.info("[SurveillanceAgent] Initialisé. Prêt à surveiller l'Engine.")
 
@@ -127,6 +130,9 @@ class SurveillanceAgent:
                 # Exécution du Walk-Forward Optimization du Week-end (Samedi)
                 self._run_weekend_wfo()
 
+                # Ancrage cryptographique périodique du journal d'audit (R-02)
+                self._run_periodic_audit_anchor()
+
                 # Si le Kill Switch a été déclenché (par l'humain ou le circuit breaker)
                 if self.kill_switch.is_triggered:
                     logging.critical("[SurveillanceAgent] 🛑 Kill Switch activé détecté. Arrêt immédiat de l'Engine.")
@@ -137,6 +143,50 @@ class SurveillanceAgent:
                 logging.error(f"[SurveillanceAgent] Erreur dans la boucle de surveillance : {e}")
 
             time.sleep(5)  # Scan toutes les 5 secondes
+
+    def _run_periodic_audit_anchor(
+        self,
+        db_path: Optional[str] = None,
+        anchor_path: Optional[str] = None,
+        hmac_secret: Optional[str] = None,
+    ) -> Optional[str]:
+        """Scelle périodiquement la tête du journal d'audit SQLite via HMAC-SHA256 (R-02, fail-safe)."""
+        now_mono = time.monotonic()
+        if self._last_anchor_ts > 0.0 and (now_mono - self._last_anchor_ts) < self.anchor_interval_seconds:
+            return None
+
+        try:
+            from infrastructure.config import Config
+            from utils.audit_trail import write_external_anchor
+
+            resolved_db = os.path.expanduser(db_path or getattr(Config, "SQLITE_DB_PATH", "marketshift.db"))
+            resolved_anchor = os.path.expanduser(
+                anchor_path or os.getenv("AUDIT_ANCHOR_PATH", os.path.join("logs", "audit_anchor.hmac"))
+            )
+            secret = (
+                hmac_secret
+                if hmac_secret is not None
+                else (os.getenv("AUDIT_HMAC_SECRET") or getattr(Config, "API_SECRET_KEY", "") or "")
+            )
+            if not secret or not os.path.exists(resolved_db):
+                self._last_anchor_ts = now_mono
+                return None
+
+            head_hash = write_external_anchor(resolved_db, resolved_anchor, secret)
+            self._last_anchor_ts = now_mono
+            logging.info(
+                f"[SurveillanceAgent] 🔒 Ancrage HMAC d'audit mis à jour ({resolved_anchor}, head={head_hash[:12]}...)"
+            )
+            return head_hash
+        except ValueError as exc:
+            # Normal si aucun événement d'audit n'a encore été enregistré dans SQLite
+            self._last_anchor_ts = now_mono
+            logging.debug(f"[SurveillanceAgent] Ancrage audit ignoré : {exc}")
+            return None
+        except Exception as exc:
+            self._last_anchor_ts = now_mono
+            logging.warning(f"[SurveillanceAgent] Échec non bloquant de l'ancrage HMAC d'audit : {exc}")
+            return None
 
     def _run_weekend_wfo(self):
         """Lance l'optimisation WFO le samedi."""
