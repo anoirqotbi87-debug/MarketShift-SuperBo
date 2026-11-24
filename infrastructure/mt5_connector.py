@@ -209,21 +209,18 @@ class MT5Connector(IBrokerConnector):
             # Calling mt5.login() again immediately after hangs the terminal.
                     
         self.connected = True
-        if self.enforce_demo_only:
+        expected_login = int(self.login or 0)
+        expected_server = str(self.server or "").strip()
+        if self.enforce_demo_only or expected_login > 0 or expected_server:
             attempts = max(1, int(getattr(self, "_connect_account_wait_attempts", 8)))
             interval_s = max(0.0, float(getattr(self, "_connect_account_wait_interval_s", 0.25)))
-            expected_login = int(self.login or 0)
-            expected_server = str(self.server or "").strip()
             acc = None
             for idx in range(attempts):
                 acc = self.get_account_info()
                 if acc is not None:
                     login_ok = expected_login <= 0 or int(acc.login) == expected_login
                     server_ok = not expected_server or str(acc.server).strip().casefold() == expected_server.casefold()
-                    # Si le compte attendu est déjà actif mais non démo, rejet fail-closed immédiat.
-                    if login_ok and server_ok and not acc.is_certified_demo:
-                        break
-                    if login_ok and server_ok and acc.is_certified_demo:
+                    if login_ok and server_ok:
                         break
                 if idx < attempts - 1 and interval_s > 0:
                     time.sleep(interval_s)
@@ -231,7 +228,7 @@ class MT5Connector(IBrokerConnector):
             if acc is None:
                 self.disconnect()
                 raise PermissionError(
-                    "Connexion rompue : AccountInfo MT5 indisponible après initialisation (enforce_demo_only=True)"
+                    "Connexion rompue : AccountInfo MT5 indisponible après initialisation"
                 )
             if expected_login > 0 and int(acc.login) != expected_login:
                 self.disconnect()
@@ -244,11 +241,16 @@ class MT5Connector(IBrokerConnector):
                 raise PermissionError(
                     f"Connexion rompue : serveur MT5 actif '{acc.server}' différent du serveur configuré '{expected_server}'"
                 )
-            if not acc.is_certified_demo:
+            if self.enforce_demo_only and not acc.is_certified_demo:
                 self.disconnect()
                 raise PermissionError(
                     f"Connexion rompue : compte #{acc.login} ({acc.server}, trade_mode={acc.trade_mode}) "
                     "non certifié démo interdit (enforce_demo_only=True)"
+                )
+            if not self.enforce_demo_only and getattr(acc, "trade_mode", -1) not in (0, 2):
+                self.disconnect()
+                raise PermissionError(
+                    f"Connexion rompue : mode de compte MT5 invalide (trade_mode={getattr(acc, 'trade_mode', -1)})"
                 )
         logging.info(f"Connecté à MT5 avec succès (Serveur: {self.server})")
         return True
