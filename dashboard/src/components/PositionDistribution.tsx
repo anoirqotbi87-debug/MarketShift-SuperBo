@@ -32,8 +32,14 @@ export default function PositionDistribution({ snapshot }: PositionDistributionP
 
   if (data.length === 0) {
     return (
-      <div className="card p-4 text-xs text-zinc-500">
-        Aucune position ouverte à analyser.
+      <div className="card p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <PieChartIcon className="h-4 w-4 text-violet-400" />
+          <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-300">
+            Répartition des positions
+          </h3>
+        </div>
+        <p className="text-xs text-zinc-500">Aucune position ouverte à analyser.</p>
       </div>
     );
   }

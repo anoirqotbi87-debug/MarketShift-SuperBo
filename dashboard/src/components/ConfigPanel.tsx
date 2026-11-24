@@ -19,11 +19,11 @@ const NEWS_FILTER_KEY = "marketshift.news_filter";
 
 const DEFAULT_SETTINGS: RuntimeSettings = {
   sl_multiplier: 1.5,
-  tp_multiplier: 2.5,
+  tp_multiplier: 3.5,
   risk_percent: 0.01,
   trailing_stop_active: true,
   trailing_stop_multiplier: 1.0,
-  ml_confidence_threshold: 0.58,
+  ml_confidence_threshold: 0.60,
   max_concurrent_trades: 2,
   trading_mode: "MTF_H1_M5",
   primary_timeframe: "M5",
@@ -304,7 +304,7 @@ export default function ConfigPanel() {
                 </div>
 
                 <div className="mt-4 pt-2.5 border-t border-zinc-800/60 flex items-center justify-between text-[10px] font-mono">
-                  <span className="text-zinc-500">
+                  <span className="whitespace-nowrap text-zinc-500">
                     SL: {p.settings.sl_multiplier}x · TP: {p.settings.tp_multiplier}x
                   </span>
                   {isSelected && (

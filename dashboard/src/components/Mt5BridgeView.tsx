@@ -100,7 +100,11 @@ export default function Mt5BridgeView({ snapshot, connected, pingMs, onReconnect
             Journal récent (extrait)
           </h3>
           <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-            {(snapshot.logs ?? []).slice(0, 40).map((log, i) => (
+            {(snapshot.logs ?? []).length === 0 ? (
+              <p className="py-4 text-center font-mono text-[11px] text-zinc-500">
+                Aucun log récent — en attente de connexion au bridge MT5.
+              </p>
+            ) : (snapshot.logs ?? []).slice(0, 40).map((log, i) => (
               <div
                 key={`${log.time}-${i}`}
                 className="rounded-md border border-zinc-800/50 bg-zinc-900/40 px-2.5 py-1.5 font-mono text-[10px]"

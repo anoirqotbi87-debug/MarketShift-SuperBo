@@ -81,6 +81,7 @@ export default function NewsFeed() {
     return events;
   }, [events, filterTab]);
 
+  const isOffline = summary === null;
   const isEmbargo = summary?.isAnyEmbargoActive ?? false;
 
   return (
@@ -88,21 +89,27 @@ export default function NewsFeed() {
       {/* ── BANNIÈRE D'ÉTAT TEMPS RÉEL DU FILTRE MACRO ── */}
       <div
         className={`relative overflow-hidden rounded-2xl border p-5 backdrop-blur-md transition-all ${
-          isEmbargo
-            ? "border-rose-500/40 bg-gradient-to-r from-rose-950/40 via-rose-900/20 to-zinc-950/60 shadow-lg shadow-rose-950/30"
-            : "border-emerald-500/30 bg-gradient-to-r from-emerald-950/30 via-emerald-900/10 to-zinc-950/60"
+          isOffline
+            ? "border-amber-500/30 bg-gradient-to-r from-amber-950/30 via-zinc-900/40 to-zinc-950/60"
+            : isEmbargo
+              ? "border-rose-500/40 bg-gradient-to-r from-rose-950/40 via-rose-900/20 to-zinc-950/60 shadow-lg shadow-rose-950/30"
+              : "border-emerald-500/30 bg-gradient-to-r from-emerald-950/30 via-emerald-900/10 to-zinc-950/60"
         }`}
       >
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3.5">
             <div
               className={`mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${
-                isEmbargo
-                  ? "border-rose-500/40 bg-rose-500/20 text-rose-400 animate-pulse"
-                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
+                isOffline
+                  ? "border-amber-500/40 bg-amber-500/15 text-amber-400"
+                  : isEmbargo
+                    ? "border-rose-500/40 bg-rose-500/20 text-rose-400 animate-pulse"
+                    : "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
               }`}
             >
-              {isEmbargo ? (
+              {isOffline ? (
+                <AlertTriangle className="h-6 w-6" />
+              ) : isEmbargo ? (
                 <ShieldAlert className="h-6 w-6" />
               ) : (
                 <ShieldCheck className="h-6 w-6" />
@@ -112,22 +119,34 @@ export default function NewsFeed() {
               <div className="flex items-center gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-                    isEmbargo
-                      ? "bg-rose-500/20 text-rose-300 border border-rose-500/30 animate-pulse"
-                      : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                    isOffline
+                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                      : isEmbargo
+                        ? "bg-rose-500/20 text-rose-300 border border-rose-500/30 animate-pulse"
+                        : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
                   }`}
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      isEmbargo ? "bg-rose-400 animate-ping" : "bg-emerald-400"
+                      isOffline
+                        ? "bg-amber-400"
+                        : isEmbargo
+                          ? "bg-rose-400 animate-ping"
+                          : "bg-emerald-400"
                     }`}
                   />
-                  {isEmbargo ? "EMBARGO MACRO EN COURS" : "MARCHÉ OUVERT · AUCUN EMBARGO"}
+                  {isOffline
+                    ? "BACKEND INJOIGNABLE · STATUT MACRO INCONNU"
+                    : isEmbargo
+                      ? "EMBARGO MACRO EN COURS"
+                      : "MARCHÉ OUVERT · AUCUN EMBARGO"}
                 </span>
                 <span className="text-[11px] text-zinc-500">ForexFactory High Impact</span>
               </div>
               <h2 className="mt-1 text-base font-bold text-zinc-100">
-                {isEmbargo ? (
+                {isOffline ? (
+                  <span>Calendrier macro non disponible hors ligne</span>
+                ) : isEmbargo ? (
                   <span>
                     Trading temporairement suspendu sur :{" "}
                     <span className="text-rose-400 font-mono">
@@ -135,11 +154,16 @@ export default function NewsFeed() {
                     </span>
                   </span>
                 ) : (
-                  <span>Les 5 symboles sont libres d&apos;être négociés</span>
+                  <span>Tous les symboles actifs sont libres d&apos;être négociés</span>
                 )}
               </h2>
               <p className="mt-1 text-xs text-zinc-400 max-w-2xl leading-relaxed">
-                {isEmbargo ? (
+                {isOffline ? (
+                  <span>
+                    Connectez le backend MT5 pour récupérer le calendrier ForexFactory et vérifier
+                    l&apos;état des fenêtres d&apos;embargo (±30 minutes).
+                  </span>
+                ) : isEmbargo ? (
                   <span>
                     Une annonce économique majeure est en cours ou imminente (fenêtre de sécurité :{" "}
                     <strong className="text-rose-300">±30 minutes</strong>). Le bot bloque

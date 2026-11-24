@@ -62,7 +62,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
     {
       label: "P&L Flottant",
       value: `${unrealized >= 0 ? "+" : ""}${fmtUsd(unrealized)}`,
-      sub: `${snapshot.positions.length} position(s) ouverte(s)`,
+      sub: `${snapshot.positions.length} ${snapshot.positions.length > 1 ? "ouvertes" : "ouverte"}`,
       icon: <TrendingDown className={`h-4 w-4 ${unrealized >= 0 ? "text-emerald-400" : "text-rose-400"}`} />,
       accent: unrealized >= 0 ? "text-emerald-400" : "text-rose-400",
     },
