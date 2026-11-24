@@ -28,6 +28,9 @@ Branche de référence : `master`
 | P2 / P3-a | Job CI frontend `dashboard-build` (`tsc` + `next build`) & migration XGBoost format natif JSON (`xgb_model.json`) | PR #49–#50 (`1707745`, `4ffc9b0`) | TERMINÉ |
 | R-01 | Revalidation périodique (60 s) de l'identité démo dans `MT5Connector` (`local_mt5`) | PR #55 (`207d0ec`) | TERMINÉ |
 | R-02 | Hook périodique (1 h, fail-safe) d'ancrage HMAC externe (`write_external_anchor`) dans `SurveillanceAgent` + synchronisation du registre | PR #56 | TERMINÉ |
+| R-02b | Création automatique de la table SQLite `audit_trail_events` + ancrage chaîné SHA-256 | PR #57 (`36a8c39`) | TERMINÉ |
+| C2 | Warm-up du `DedicatedInferencePool` au démarrage + `Config.ML_INFERENCE_TIMEOUT_SECONDS` | PR #58 (`8692bb7`) | TERMINÉ |
+| C1 | Verrou de corrélation multi-groupes (`PreTradeValidator`) + plafonds de lots par symbole (`Config` / `PositionSizer`) | PR #59 | TERMINÉ |
 
 ## 3. RISK_REGISTER (Risques résiduels suivis)
 
