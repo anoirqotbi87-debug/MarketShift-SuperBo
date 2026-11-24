@@ -13,6 +13,7 @@ Le volume est également plafonné à MAX_RISK_PER_TRADE_PCT du capital.
 import logging
 from typing import List, Optional
 from core.interfaces import Signal, AccountInfo
+from infrastructure.config import Config
 
 
 class PositionSizer:
@@ -209,9 +210,10 @@ class PositionSizer:
         d_min = Decimal(str(min_vol))
         d_max = Decimal(str(max_vol))
         
-        # --- NOUVEAU: Bridage spécifique pour GOLDmicro ---
-        if "GOLD" in signal.symbol.upper():
-            d_max = min(d_max, Decimal('0.10'))
+        # --- Bridage par symbole (indices US, métaux, crypto, overrides env) ---
+        symbol_max_lot = Config.get_symbol_max_lot(signal.symbol)
+        if symbol_max_lot is not None:
+            d_max = min(d_max, Decimal(str(symbol_max_lot)))
             
         volume = max(d_min, min(d_max, volume))
         

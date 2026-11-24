@@ -37,20 +37,27 @@ class PreTradeValidator:
             execution_metrics.record_pretrade_rejection("ACCOUNT_UNAVAILABLE")
             return False
 
-        # --- NOUVEAU: Verrou de Corrélation ---
+        # --- Verrou de Corrélation Multi-Groupes ---
         if open_positions:
-            # EUR et GBP sont hautement corrélés face au USD
-            correlated_group = {"EURUSD", "GBPUSD"} 
-            sym_base = signal.symbol.upper().replace("MICRO", "").replace("M", "")
-            
-            if sym_base in correlated_group:
-                # Vérifier si l'autre paire est déjà ouverte dans la même direction
-                for pos in open_positions:
-                    pos_base = pos.symbol.upper().replace("MICRO", "").replace("M", "")
-                    if pos_base in correlated_group and pos_base != sym_base:
-                        sig_type = 0 if signal.direction.name == "BUY" else 1
-                        if pos.type == sig_type:
-                            logging.warning(f"[Validator] 🛡️ Rejet: Double exposition détectée. {pos.symbol} déjà ouvert, on ignore {signal.symbol}.")
+            correlation_groups = {
+                "US_INDICES": {"US30", "US100", "US500"},
+                "METALS": {"XAUUSD", "SILVER"},
+                "CRYPTO": {"BTCUSD", "ETHUSD", "SOLUSD"},
+                "USD_MAJORS": {"EURUSD", "GBPUSD", "AUDUSD", "NZDUSD"},
+                "JPY_CROSSES": {"USDJPY", "EURJPY", "GBPJPY"},
+            }
+            sym_base = Config.canonicalize_symbol(signal.symbol)
+            sig_type = 0 if signal.direction.name == "BUY" else 1
+
+            for group_name, group_symbols in correlation_groups.items():
+                if sym_base in group_symbols:
+                    for pos in open_positions:
+                        pos_base = Config.canonicalize_symbol(pos.symbol)
+                        if pos_base in group_symbols and pos_base != sym_base and pos.type == sig_type:
+                            logging.warning(
+                                f"[Validator] 🛡️ Rejet ({group_name}): Double exposition détectée. "
+                                f"{pos.symbol} déjà ouvert, on ignore {signal.symbol}."
+                            )
                             execution_metrics.record_pretrade_rejection("CORRELATION_DOUBLE_EXPOSURE")
                             return False
 

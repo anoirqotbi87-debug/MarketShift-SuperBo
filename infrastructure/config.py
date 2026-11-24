@@ -216,6 +216,49 @@ class AppConfig(BaseSettings):
                 pass
         return self.ML_CONFIDENCE_THRESHOLD
 
+    @staticmethod
+    def canonicalize_symbol(symbol: str) -> str:
+        s = (symbol or "").strip().upper()
+        if s.endswith("MICRO"):
+            s = s[:-5]
+        elif s.endswith("M") and len(s) > 3:
+            s = s[:-1]
+        aliases = {
+            "USTEC": "US100",
+            "NAS100": "US100",
+            "SPX500": "US500",
+            "DJ30": "US30",
+            "GOLD": "XAUUSD",
+            "XAGUSD": "SILVER",
+        }
+        return aliases.get(s, s)
+
+    def get_symbol_max_lot(self, symbol: str) -> Optional[float]:
+        import os
+        import math
+        canonical = self.canonicalize_symbol(symbol)
+        for key in (f"MAX_LOT_{canonical}", f"MAX_LOT_{(symbol or '').strip().upper()}"):
+            val = os.getenv(key)
+            if val is not None:
+                try:
+                    parsed = float(val)
+                    if not (math.isnan(parsed) or math.isinf(parsed)) and parsed > 0:
+                        return parsed
+                except ValueError:
+                    pass
+        defaults = {
+            "US30": 0.01,
+            "US100": 0.02,
+            "US500": 0.02,
+            "XAUUSD": 0.10,
+            "SILVER": 0.05,
+            "BTCUSD": 0.02,
+            "ETHUSD": 0.05,
+            "SOLUSD": 0.10,
+            "USOIL": 0.05,
+        }
+        return defaults.get(canonical)
+
     @property
     def is_real_broker_configured(self) -> bool:
         """Détecte si un compte de courtier réel (non-démo) est configuré."""
