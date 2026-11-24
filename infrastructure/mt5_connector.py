@@ -410,6 +410,16 @@ class MT5Connector(IBrokerConnector):
                         logging.error(f"[MT5Connector] Violation stops_level: distance TP ({price - tp:.5f}) < seuil ({min_dist:.5f})")
                         return None
             
+            # Auto-détection du filling_mode supporté par le broker (bit 1=FOK, bit 2=IOC)
+            # pour éviter un second aller-retour réseau sur code 10030 (INVALID_FILL).
+            filling_mask = int(getattr(symbol_info, "filling_mode", 0) or 0)
+            if filling_mask & 2:
+                preferred_filling = mt5.ORDER_FILLING_IOC
+            elif filling_mask & 1:
+                preferred_filling = mt5.ORDER_FILLING_FOK
+            else:
+                preferred_filling = mt5.ORDER_FILLING_IOC
+
             request = {
                 "action": mt5.TRADE_ACTION_DEAL,
                 "symbol": symbol,
@@ -422,19 +432,30 @@ class MT5Connector(IBrokerConnector):
                 "magic": magic,
                 "comment": comment or "MarketShift SuperBot",
                 "type_time": mt5.ORDER_TIME_GTC,
-                "type_filling": mt5.ORDER_FILLING_IOC,
+                "type_filling": preferred_filling,
             }
         
         with self._lock:
             mt5.initialize()
             result = mt5.order_send(request)
-            
-            # --- CORRECTION ANOMALIE : FALLBACK FOK ---
-            # Si le broker refuse le remplissage IOC (code 10030), on retente en FOK
+
+            if result is None:
+                logging.error(f"[MT5Connector] mt5.order_send a retourné None sur {symbol} (last_error={mt5.last_error()})")
+                return None
+
+            # Fallback FOK/IOC si le broker refuse le mode choisi (code 10030)
             if result.retcode == mt5.TRADE_RETCODE_INVALID_FILL:
-                logging.warning(f"[MT5Connector] Remplissage IOC refusé sur {symbol} (Code 10030), fallback en FOK...")
-                request["type_filling"] = mt5.ORDER_FILLING_FOK
+                alt_filling = (
+                    mt5.ORDER_FILLING_FOK
+                    if request["type_filling"] == mt5.ORDER_FILLING_IOC
+                    else mt5.ORDER_FILLING_IOC
+                )
+                logging.warning(f"[MT5Connector] Remplissage refusé sur {symbol} (Code 10030), fallback...")
+                request["type_filling"] = alt_filling
                 result = mt5.order_send(request)
+                if result is None:
+                    logging.error(f"[MT5Connector] Fallback mt5.order_send a retourné None sur {symbol} (last_error={mt5.last_error()})")
+                    return None
 
         if result.retcode != mt5.TRADE_RETCODE_DONE:
             logging.error(f"Erreur envoi ordre: {result.retcode} - {result.comment}")
