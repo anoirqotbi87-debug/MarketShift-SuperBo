@@ -139,7 +139,7 @@ export default function Header({
           {isPaused ? (
             <button
               onClick={() => runAction("resume")}
-              disabled={busy}
+              disabled={busy || !connected}
               className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg border border-emerald-800 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-400 transition hover:bg-emerald-500/20 disabled:opacity-50"
             >
               <Play className="h-3.5 w-3.5" /> Reprendre
@@ -147,7 +147,7 @@ export default function Header({
           ) : (
             <button
               onClick={() => runAction("pause")}
-              disabled={busy}
+              disabled={busy || !connected}
               className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-xs font-semibold text-zinc-300 transition hover:bg-zinc-800 disabled:opacity-50"
             >
               <CircleOff className="h-3.5 w-3.5" /> Pause
@@ -164,7 +164,8 @@ export default function Header({
           ) : (
             <button
               onClick={() => setShowEmergency(true)}
-              className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg border border-rose-800 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20"
+              disabled={busy || !connected}
+              className="inline-flex whitespace-nowrap items-center gap-1.5 rounded-lg border border-rose-800 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Power className="h-3.5 w-3.5" /> Emergency Kill Switch
             </button>
@@ -193,7 +194,14 @@ export default function Header({
             <CircleOff className="h-3 w-3" /> PAUSE
           </span>
         )}
-        {snapshot.macro?.isAnyEmbargoActive ? (
+        {!connected ? (
+          <span
+            className="inline-flex whitespace-nowrap items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[11px] font-semibold text-zinc-500"
+            title="Statut macro indisponible hors ligne"
+          >
+            <ShieldCheck className="h-3 w-3" /> MACRO —
+          </span>
+        ) : snapshot.macro?.isAnyEmbargoActive ? (
           <span
             className="inline-flex whitespace-nowrap items-center gap-1 rounded-md border border-rose-800 bg-rose-500/15 px-2 py-0.5 font-semibold text-rose-400 animate-pulse text-[11px]"
             title={`Embargo actif sur: ${snapshot.macro.blockedSymbols.join(", ")}`}
