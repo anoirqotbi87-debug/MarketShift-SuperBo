@@ -405,7 +405,8 @@ class TelegramNotifier:
         sl: float,
         tp: float,
         ticket: int,
-        ml_confidence: Optional[float] = None
+        ml_confidence: Optional[float] = None,
+        account_label: Optional[str] = None,
     ) -> bool:
         """
         Notification d'ouverture de position conforme à PROJECT.md § Interface Contracts.
@@ -425,6 +426,7 @@ class TelegramNotifier:
         icon = "🟢" if "BUY" in str(direction).upper() else "🔴"
         ml_str = f"{ml_confidence * 100:.1f}%" if ml_confidence is not None else "N/A"
         escaped_ml = html.escape(ml_str)
+        account_line = f"\n• <b>Compte</b>: <code>{html.escape(str(account_label))}</code>" if account_label else ""
 
         msg = (
             f"🚀 <b>POSITION OUVERTE — ORDRE EXÉCUTÉ {escaped_direction}</b> {icon}\n"
@@ -435,7 +437,8 @@ class TelegramNotifier:
             f"• <b>Prix d'entrée</b>: <code>{price:.5f}</code>\n"
             f"• <b>Stop Loss</b>: <code>{sl:.5f}</code>\n"
             f"• <b>Take Profit</b>: <code>{tp:.5f}</code>\n"
-            f"• <b>Ticket MT5</b>: <code>#{ticket}</code>\n"
+            f"• <b>Ticket MT5</b>: <code>#{ticket}</code>"
+            f"{account_line}\n"
             f"• <b>Confiance IA/ML</b>: <code>{escaped_ml}</code>\n"
             f"• <b>Horodatage</b>: <i>{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</i>"
         )
@@ -449,7 +452,8 @@ class TelegramNotifier:
         volume: float,
         profit: float,
         reason: str,
-        close_price: Optional[float] = None
+        close_price: Optional[float] = None,
+        account_label: Optional[str] = None,
     ) -> bool:
         """
         Notification de clôture de position avec PnL réalisé conforme à PROJECT.md § Interface Contracts.
@@ -471,13 +475,15 @@ class TelegramNotifier:
         escaped_direction = html.escape(str(direction).upper())
         escaped_reason = html.escape(str(reason))
         close_price_str = f"\n• <b>Prix de sortie</b>: <code>{close_price:.5f}</code>" if close_price is not None else ""
+        account_line = f"\n• <b>Compte</b>: <code>{html.escape(str(account_label))}</code>" if account_label else ""
         icon = "🟢" if profit >= 0 else "🔴"
         sign = "+" if profit >= 0 else ""
 
         msg = (
             f"🏁 <b>POSITION CLÔTURÉE</b> {icon}\n"
             f"━━━━━━━━━━━━━━━━━━\n"
-            f"• <b>Symbole</b>: <code>{escaped_symbol}</code> (#{ticket})\n"
+            f"• <b>Symbole</b>: <code>{escaped_symbol}</code> (#{ticket})"
+            f"{account_line}\n"
             f"• <b>Direction</b>: <code>{escaped_direction}</code> ({volume} lots)\n"
             f"• <b>Résultat PnL</b>: <b>{sign}${profit:.2f}</b>\n"
             f"• <b>Raison de clôture</b>: <code>{escaped_reason}</code>"
@@ -576,7 +582,8 @@ class TelegramNotifier:
         sl: float,
         tp: float,
         ticket: int,
-        ml_confidence: Optional[float] = None
+        ml_confidence: Optional[float] = None,
+        account_label: Optional[str] = None,
     ) -> bool:
         """Alias direct pour notify_trade_opened."""
         return self.notify_trade_opened(
@@ -587,7 +594,8 @@ class TelegramNotifier:
             sl=sl,
             tp=tp,
             ticket=ticket,
-            ml_confidence=ml_confidence
+            ml_confidence=ml_confidence,
+            account_label=account_label,
         )
 
     def notify_trade_close(
@@ -598,7 +606,8 @@ class TelegramNotifier:
         volume: float,
         profit: float,
         reason: str,
-        close_price: Optional[float] = None
+        close_price: Optional[float] = None,
+        account_label: Optional[str] = None,
     ) -> bool:
         """Alias direct pour notify_trade_closed."""
         return self.notify_trade_closed(
@@ -608,7 +617,8 @@ class TelegramNotifier:
             volume=volume,
             profit=profit,
             reason=reason,
-            close_price=close_price
+            close_price=close_price,
+            account_label=account_label,
         )
 
     def notify_kill_switch(self, reason: str, details: Optional[str] = None) -> bool:

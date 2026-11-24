@@ -1140,6 +1140,9 @@ class Engine:
                         close_reason = self._classify_deal_close_reason(d)
                         close_price = float(d.price) if getattr(d, 'price', None) is not None else None
 
+                        closed_kwargs = {}
+                        if self._supports_kwarg(self.notifier.notify_trade_closed, "account_label"):
+                            closed_kwargs["account_label"] = self._format_account_label()
                         self.notifier.notify_trade_closed(
                             ticket=int(ticket_id),
                             symbol=str(d.symbol),
@@ -1147,7 +1150,8 @@ class Engine:
                             volume=float(d.volume),
                             profit=float(d.profit),
                             reason=close_reason,
-                            close_price=close_price
+                            close_price=close_price,
+                            **closed_kwargs,
                         )
                     except Exception as alert_err:
                         logging.error(f"[Engine] Erreur notification deal #{getattr(d, 'ticket', '?')}: {alert_err}")
@@ -1327,6 +1331,42 @@ class Engine:
                     logging.info(f"[Engine] 🛡️ Trailing Stop Elastique ({p.type.name}) ajusté pour {p.symbol} (Ticket {p.ticket}): {p.sl:.5f} -> {new_sl:.5f}")
                     self.connector.modify_position(p.ticket, p.symbol, new_sl)
                     p.sl = new_sl  # Maj de l'état local
+
+    @staticmethod
+    def _supports_kwarg(fn, kwarg: str) -> bool:
+        try:
+            import inspect
+            params = inspect.signature(fn).parameters
+            return kwarg in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            )
+        except Exception:
+            return False
+
+    def _format_account_label(self) -> Optional[str]:
+        """Retourne un libellé lisible du compte et du connecteur actif (sans secret)."""
+        try:
+            acc = getattr(self.state_manager, "account", None) if hasattr(self, "state_manager") else None
+            login = getattr(acc, "login", None)
+            server = getattr(acc, "server", None)
+            active = getattr(self.connector, "_active_broker", self.connector)
+            cls_name = type(active).__name__ if active is not None else ""
+            if "MetaApi" in cls_name:
+                broker_tag = "MetaApi"
+            elif "MT5" in cls_name:
+                broker_tag = "MT5"
+            else:
+                broker_tag = cls_name or "Broker"
+
+            if login and server:
+                return f"{login} ({server}) · {broker_tag}"
+            if login:
+                return f"{login} · {broker_tag}"
+            if server:
+                return f"{server} · {broker_tag}"
+            return broker_tag
+        except Exception:
+            return None
 
     def _get_pip_value(self, symbol: str, info=None, pip_size: Optional[float] = None) -> float:
         """
@@ -1589,6 +1629,9 @@ class Engine:
                             dir_name = payload['direction'].name if hasattr(payload['direction'], 'name') else str(payload['direction']).replace('OrderType.', '')
                             metadata = payload.get('metadata') if isinstance(payload.get('metadata'), dict) else {}
                             ml_conf = metadata.get('ml_confidence') if metadata else None
+                            opened_kwargs = {}
+                            if self._supports_kwarg(self.notifier.notify_trade_opened, "account_label"):
+                                opened_kwargs["account_label"] = self._format_account_label()
                             self.notifier.notify_trade_opened(
                                 symbol=str(payload['symbol']),
                                 direction=str(dir_name),
@@ -1597,7 +1640,8 @@ class Engine:
                                 sl=float(payload.get('sl_price', 0.0)),
                                 tp=float(payload.get('tp_price', 0.0)),
                                 ticket=int(result.get('ticket', 0)),
-                                ml_confidence=float(ml_conf) if ml_conf is not None else None
+                                ml_confidence=float(ml_conf) if ml_conf is not None else None,
+                                **opened_kwargs,
                             )
                         except Exception as alert_err:
                             logging.error(f"[Engine] Erreur dispatch trade opened: {alert_err}")
