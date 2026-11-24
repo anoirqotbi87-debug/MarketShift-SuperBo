@@ -54,6 +54,7 @@ class AppConfig(BaseSettings):
     ML_CONFIDENCE_THRESHOLD: float = Field(0.58, ge=0.58, le=0.95, description="Seuil minimal de confiance ML borné entre 0.58 et 0.95")
     ML_MIN_ACCURACY: float = Field(0.55, ge=0.0, le=1.0, description="Accuracy minimale requise pour valider un ré-entraînement ML")
     ML_MIN_SAMPLES: int = Field(10000, ge=100, description="Nombre minimal de barres requises pour valider un ré-entraînement ML")
+    ML_INFERENCE_TIMEOUT_SECONDS: float = Field(1.0, ge=0.2, le=5.0, description="Budget de latence par requête ML asynchrone (pool C2)")
 
     @field_validator("ML_CONFIDENCE_THRESHOLD", mode="before")
     @classmethod
