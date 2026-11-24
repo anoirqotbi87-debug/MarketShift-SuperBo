@@ -53,6 +53,7 @@ export default function MlEngineView() {
   const [retraining, setRetraining] = useState(false);
   const [retrainMsg, setRetrainMsg] = useState<string | null>(null);
   const [predicting, setPredicting] = useState(false);
+  const [predictError, setPredictError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -89,8 +90,14 @@ export default function MlEngineView() {
 
   const runPredict = async (sym = symbol) => {
     setPredicting(true);
+    setPredictError(null);
     const p = await fetchPredict(sym);
-    if (p) setPrediction({ ...p, confidence: Math.min(1, p.confidence) });
+    if (p) {
+      setPrediction({ ...p, confidence: Math.min(1, p.confidence) });
+    } else {
+      setPrediction(null);
+      setPredictError(`Backend injoignable — prédiction live indisponible pour ${sym}.`);
+    }
     setPredicting(false);
   };
 
@@ -202,9 +209,13 @@ export default function MlEngineView() {
             </button>
           </div>
 
-          {prediction && (
+          {prediction ? (
             <PredictionCard prediction={prediction} />
-          )}
+          ) : predictError ? (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 font-mono text-[11px] text-amber-300">
+              {predictError}
+            </p>
+          ) : null}
         </div>
       </div>
 

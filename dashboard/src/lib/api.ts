@@ -38,8 +38,17 @@ import type {
  * une URL publique (tunnel). La sélection est persistée en localStorage.
  */
 
-const ENV_API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:8000";
-const ENV_WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8000/ws";
+/** Nettoie une URL éventuellement collée en Markdown ([label](https://...)) ou avec slash final. */
+export function sanitizeEndpointUrl(raw: string | undefined, fallback: string): string {
+  if (!raw || !raw.trim()) return fallback;
+  const trimmed = raw.trim();
+  const mdMatch = trimmed.match(/\[[^\]]*\]\(([^)]+)\)/);
+  const extracted = (mdMatch ? mdMatch[1] : trimmed).trim().replace(/\/+$/, "");
+  return extracted || fallback;
+}
+
+const ENV_API_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_API_URL, "http://localhost:8000");
+const ENV_WS_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_WS_URL, "ws://localhost:8000/ws");
 const STORAGE_KEY = "marketshift.connection";
 const API_KEY_STORAGE_KEY = "marketshift.apikey";
 export const DEFAULT_API_KEY = "";
@@ -96,7 +105,7 @@ function loadApiUrl(): string {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const prof = JSON.parse(raw) as ConnectionProfile;
-      return prof.apiUrl.replace(/\/$/, "");
+      return sanitizeEndpointUrl(prof.apiUrl, ENV_API_URL);
     }
   } catch {
     // ignore
@@ -108,11 +117,16 @@ let currentWsUrl = ENV_WS_URL;
 
 /** Définit la connexion active (hashée en localStorage) et renvoie la {@link ConnectionProfile}. */
 export function setConnection(profile: ConnectionProfile): ConnectionProfile {
-  currentApiUrl = profile.apiUrl.replace(/\/$/, "");
-  currentWsUrl = profile.wsUrl;
+  const cleanProfile: ConnectionProfile = {
+    ...profile,
+    apiUrl: sanitizeEndpointUrl(profile.apiUrl, "http://localhost:8000"),
+    wsUrl: sanitizeEndpointUrl(profile.wsUrl, "ws://localhost:8000/ws"),
+  };
+  currentApiUrl = cleanProfile.apiUrl;
+  currentWsUrl = cleanProfile.wsUrl;
   if (typeof window !== "undefined") {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanProfile));
     } catch {
       // ignore (mode privé, etc.)
     }
@@ -125,7 +139,14 @@ export function getConnection(): ConnectionProfile {
   if (typeof window !== "undefined") {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw) as ConnectionProfile;
+      if (raw) {
+        const parsed = JSON.parse(raw) as ConnectionProfile;
+        return {
+          ...parsed,
+          apiUrl: sanitizeEndpointUrl(parsed.apiUrl, ENV_API_URL),
+          wsUrl: sanitizeEndpointUrl(parsed.wsUrl, ENV_WS_URL),
+        };
+      }
     } catch {
       // ignore
     }

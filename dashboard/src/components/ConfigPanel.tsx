@@ -303,7 +303,7 @@ export default function ConfigPanel() {
                   <p className="mt-1 text-[11px] text-zinc-400 leading-snug">{p.desc}</p>
                 </div>
 
-                <div className="mt-4 pt-2.5 border-t border-zinc-800/60 flex items-center justify-between text-[10px] font-mono">
+                <div className="mt-4 pt-2.5 border-t border-zinc-800/60 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
                   <span className="whitespace-nowrap text-zinc-500">
                     SL: {p.settings.sl_multiplier}x · TP: {p.settings.tp_multiplier}x
                   </span>
