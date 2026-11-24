@@ -112,7 +112,7 @@ const SymbolCard = memo(function SymbolCard({
               {isEmbargo ? "EMBARGO NEWS" : isActive ? "ACTIF · SCAN" : "EN PAUSE"}
             </span>
           </div>
-          <p className="mt-0.5 text-xs font-medium text-zinc-400 line-clamp-1">{meta.name}</p>
+          <p className="mt-0.5 text-xs font-medium text-zinc-400 leading-snug">{meta.name}</p>
         </div>
 
         {/* Bouton Toggle Actionable (Switch) */}
@@ -138,9 +138,9 @@ const SymbolCard = memo(function SymbolCard({
       {/* Description & Détails techniques */}
       <div className="mt-3 flex flex-col gap-1.5 border-t border-zinc-800/80 pt-2.5">
         <p className="text-[11px] text-zinc-400 leading-relaxed line-clamp-2">{meta.description}</p>
-        <div className="mt-1 flex items-center justify-between text-[10px] font-mono text-zinc-500">
-          <span>Spread : <span className="text-zinc-300 font-semibold">{meta.typicalSpread}</span></span>
-          <span>Unité : <span className="text-zinc-300 font-semibold">{meta.pipUnit}</span></span>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] font-mono text-zinc-500">
+          <span className="whitespace-nowrap">Spread : <span className="text-zinc-300 font-semibold">{meta.typicalSpread}</span></span>
+          <span className="whitespace-nowrap">Unité : <span className="text-zinc-300 font-semibold">{meta.pipUnit}</span></span>
         </div>
       </div>
 
@@ -158,7 +158,7 @@ const SymbolCard = memo(function SymbolCard({
 export default function SymbolManager({ snapshot }: SymbolManagerProps) {
   const DEFAULT_AVAILABLE = useMemo(() => Object.keys(SYMBOL_METADATA), []);
   const availableSymbols = snapshot.availableSymbols ?? DEFAULT_AVAILABLE;
-  const activeSymbolsFromSnapshot = snapshot.activeSymbols ?? ["EURUSD", "GBPUSD", "USDJPY", "GOLD", "BTCUSD"];
+  const activeSymbolsFromSnapshot = snapshot.activeSymbols ?? [];
 
   // État optimiste local pour une réactivité instantanée à chaque clic
   const [localActive, setLocalActive] = useState<string[]>(activeSymbolsFromSnapshot);

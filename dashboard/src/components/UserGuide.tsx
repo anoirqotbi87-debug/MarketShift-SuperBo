@@ -40,7 +40,7 @@ export default function UserGuide({ onNavigate }: UserGuideProps) {
 
   const sections = [
     { id: "quickstart" as const, label: "1. Démarrage Rapide", icon: Zap },
-    { id: "modules" as const, label: "2. Guide des Modules (10 vues)", icon: Activity },
+    { id: "modules" as const, label: "2. Guide des Modules (11 vues)", icon: Activity },
     { id: "risk" as const, label: "3. Sécurité & Risque", icon: ShieldCheck },
     { id: "faq" as const, label: "4. FAQ & Dépannage", icon: HelpCircle },
   ];

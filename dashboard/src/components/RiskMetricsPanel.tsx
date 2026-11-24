@@ -146,8 +146,16 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
     }
   };
 
+  const hasAccountMargin = Boolean(account && account.equity > 0 && stats.marginLevelPct > 0);
+  const hasTelemetry = Boolean(executionMetrics);
   const ddColor = stats.maxDd > 25 ? "text-rose-400" : stats.maxDd > 15 ? "text-orange-400" : "text-emerald-400";
-  const marginColor = stats.marginLevelPct < 150 ? "text-rose-400" : stats.marginLevelPct < 250 ? "text-amber-400" : "text-emerald-400";
+  const marginColor = !hasAccountMargin
+    ? "text-zinc-400"
+    : stats.marginLevelPct < 150
+      ? "text-rose-400"
+      : stats.marginLevelPct < 250
+        ? "text-amber-400"
+        : "text-emerald-400";
   const exposureColor = stats.exposurePct > 80 ? "text-rose-400" : stats.exposurePct > 50 ? "text-amber-400" : "text-emerald-400";
 
   const cards = [
@@ -161,14 +169,14 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
     {
       label: "Marge utilisée",
       value: `${stats.exposurePct.toFixed(1)}%`,
-      sub: `Niveau ${stats.marginLevelPct.toFixed(0)}%`,
+      sub: hasAccountMargin ? `Niveau ${stats.marginLevelPct.toFixed(0)}%` : "Niveau —",
       icon: <Activity className="h-4 w-4 text-cyan-400" />,
       accent: exposureColor,
     },
     {
       label: "Niveau de marge",
-      value: `${stats.marginLevelPct.toFixed(0)}%`,
-      sub: "Seuil d'appel 150%",
+      value: hasAccountMargin ? `${stats.marginLevelPct.toFixed(0)}%` : "—",
+      sub: hasAccountMargin ? "Seuil d'appel 150%" : "Hors ligne / sans position",
       icon: <ShieldAlert className="h-4 w-4 text-violet-400" />,
       accent: marginColor,
     },
@@ -242,9 +250,19 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
                   Audit d&apos;Exécution & Filtres Pré-Trade (MiFID II / RTS 6)
                 </h3>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-400">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Actif
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    hasTelemetry
+                      ? "bg-emerald-500/10 text-emerald-400"
+                      : "bg-amber-500/15 text-amber-300"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      hasTelemetry ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                    }`}
+                  />
+                  {hasTelemetry ? "Actif" : "Hors ligne"}
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">
@@ -280,7 +298,7 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
               <Gauge className="h-3.5 w-3.5 text-cyan-400" />
             </div>
             <p className="mt-1.5 font-mono text-xl font-bold text-cyan-300">
-              {exec.fill_rate_pct.toFixed(1)}%
+              {!hasTelemetry || exec.orders_attempted === 0 ? "—" : `${exec.fill_rate_pct.toFixed(1)}%`}
             </p>
             <p className="text-[10px] text-zinc-500">
               {exec.orders_executed} exécutés sur {exec.orders_attempted} tentés
