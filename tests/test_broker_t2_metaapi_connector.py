@@ -218,7 +218,7 @@ def test_t2_config_timeouts_adapt_to_broker_mode():
     assert cfg_hybrid.data_fetch_timeout == cfg_hybrid.DATA_FETCH_TIMEOUT_CLOUD
 
     # Valeurs par défaut
-    assert cfg_local.ORDER_EXECUTION_TIMEOUT_LOCAL == 4.0
+    assert cfg_local.ORDER_EXECUTION_TIMEOUT_LOCAL == 8.0
     assert cfg_cloud.ORDER_EXECUTION_TIMEOUT_CLOUD == 12.0
     assert cfg_local.DATA_FETCH_TIMEOUT_LOCAL == 5.0
     assert cfg_cloud.DATA_FETCH_TIMEOUT_CLOUD == 15.0
