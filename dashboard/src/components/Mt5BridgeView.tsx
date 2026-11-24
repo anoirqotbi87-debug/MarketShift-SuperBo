@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Eye, EyeOff, KeyRound, Radio, ShieldCheck } from "lucide-react";
+import { fetchServerStatus } from "@/lib/api";
 import type { WsSnapshot } from "@/types/trading";
 
 interface Mt5BridgeViewProps {
@@ -27,14 +28,20 @@ export default function Mt5BridgeView({ snapshot, connected, pingMs, onReconnect
 
   const { account } = snapshot;
 
-  const handlePing = () => {
+  const handlePing = async () => {
     setPinging(true);
-    // Simule un ping réseau simple (aucun endpoint dédié bloquant).
-    setTimeout(() => {
-      const latency = pingMs ?? Math.round(14 + Math.random() * 20);
-      setPong(`Pong reçu en ${latency} ms — liaison ${connected ? "active" : "en attente"}`);
+    const t0 = performance.now();
+    try {
+      const status = await fetchServerStatus();
+      const rtt = Math.round(performance.now() - t0);
+      if (status) {
+        setPong(`API /status OK en ${rtt} ms · WS ${connected ? `${pingMs ?? rtt} ms` : "en attente"}`);
+      } else {
+        setPong(`Backend injoignable (${rtt} ms) — vérifiez le tunnel ou le serveur local`);
+      }
+    } finally {
       setPinging(false);
-    }, 500);
+    }
   };
 
   return (

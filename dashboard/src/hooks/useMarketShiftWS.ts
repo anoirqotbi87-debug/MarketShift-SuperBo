@@ -96,6 +96,12 @@ export function useMarketShiftWS() {
       retryRef.current = 0;
       // Broadcast de snapshot toutes les 2s côté serveur ; on mesure la
       // latence sur la réception d'un message après envoi d'un ping.
+      setTimeout(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          pendingLatencyAtRef.current = performance.now();
+          ws.send(JSON.stringify({ type: "ping" }));
+        }
+      }, 400);
       if (pingTimerRef.current) clearInterval(pingTimerRef.current);
       pingTimerRef.current = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {

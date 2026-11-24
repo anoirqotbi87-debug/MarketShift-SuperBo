@@ -135,7 +135,7 @@ export default function TelemetryConsole({ logs, signals, ml, executionMetrics }
               return (
                 <div key={`${fmtTime(l.time)}-${i}`} className="log-line flex gap-2 py-0.5">
                   <span className="shrink-0 text-zinc-600">{fmtTime(l.time)}</span>
-                  <span className={`shrink-0 w-16 ${LEVEL_STYLES[lvl]}`}>{[lvl]}</span>
+                  <span className={`shrink-0 w-16 ${LEVEL_STYLES[lvl]}`}>{lvl}</span>
                   <span className="text-zinc-300">{l.message}</span>
                 </div>
               );

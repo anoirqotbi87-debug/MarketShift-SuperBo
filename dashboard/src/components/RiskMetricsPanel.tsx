@@ -106,7 +106,7 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
     for (const p of equityCurve) {
       if (p.equity > peak) peak = p.equity;
       const dd = peak > 0 ? ((peak - p.equity) / peak) * 100 : 0;
-      if (dd > currentDd) currentDd = dd;
+      currentDd = dd;
       if (dd > maxDd) maxDd = dd;
     }
 
