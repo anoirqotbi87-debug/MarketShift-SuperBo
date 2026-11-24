@@ -76,16 +76,26 @@ class PreTradeValidator:
             execution_metrics.record_pretrade_rejection("CRITICAL_MARGIN_LEVEL")
             return False
 
-        # 3. Validation du Spread (dynamique selon le symbole)
+        # 3. Validation du Spread (dynamique selon le symbole canonique)
         max_spread = self.MAX_SPREAD_PIPS
-        sym_upper = signal.symbol.upper()
-        if 'BTC' in sym_upper:
+        sym_canonical = Config.canonicalize_symbol(signal.symbol)
+        if 'BTC' in sym_canonical:
             max_spread = 80.0
-        elif 'ETH' in sym_upper:
+        elif 'ETH' in sym_canonical:
             max_spread = 20.0
-        elif 'GOLD' in sym_upper or 'XAU' in sym_upper:
+        elif 'SOL' in sym_canonical:
+            max_spread = 50.0
+        elif 'GOLD' in sym_canonical or 'XAU' in sym_canonical:
             max_spread = 25.0
-        elif sym_upper in ['EURUSD', 'GBPUSD', 'USDJPY']:
+        elif 'SILVER' in sym_canonical or 'XAG' in sym_canonical:
+            max_spread = 40.0
+        elif sym_canonical == 'US30':
+            max_spread = 30.0
+        elif sym_canonical == 'US100':
+            max_spread = 25.0
+        elif sym_canonical == 'US500':
+            max_spread = 10.0
+        elif sym_canonical in ['EURUSD', 'GBPUSD', 'USDJPY']:
             max_spread = 3.0
 
         logging.debug(f"[Validator] [{signal.symbol}] Spread check: actuel={current_spread_pips:.2f} pips | max_autorisé={max_spread} pips")

@@ -213,8 +213,14 @@ class PositionSizer:
         # --- Bridage par symbole (indices US, métaux, crypto, overrides env) ---
         symbol_max_lot = Config.get_symbol_max_lot(signal.symbol)
         if symbol_max_lot is not None:
-            d_max = min(d_max, Decimal(str(symbol_max_lot)))
-            
+            d_symbol_max = Decimal(str(symbol_max_lot))
+            if d_min > d_symbol_max:
+                logging.warning(
+                    f"[PositionSizer] ⚠️ {signal.symbol} : volume_min broker ({d_min}) > "
+                    f"plafond interne ({d_symbol_max}) — minimum broker conservé ({d_min} lots)."
+                )
+            d_max = min(d_max, d_symbol_max)
+
         volume = max(d_min, min(d_max, volume))
         
         volume = float(volume)  # Conversion finale pour MT5 qui attend un float
