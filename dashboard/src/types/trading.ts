@@ -152,6 +152,7 @@ export interface KpiMetrics {
   gross_profit: number;
   gross_loss: number;
   total_trades: number;
+  win_rate?: number;
   error?: string;
 }
 

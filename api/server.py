@@ -2409,7 +2409,8 @@ def get_kpi_metrics(api_key: str = Depends(verify_api_key)):
                 "profit_factor": 0.0,
                 "gross_profit": 0.0,
                 "gross_loss": 0.0,
-                "total_trades": 0
+                "total_trades": 0,
+                "win_rate": 0.0
             }
             
         winning_trades = [p for p in trades if p > 0]
@@ -2437,7 +2438,8 @@ def get_kpi_metrics(api_key: str = Depends(verify_api_key)):
             "profit_factor": round(profit_factor, 2),
             "gross_profit": round(gross_profit, 2),
             "gross_loss": round(gross_loss, 2),
-            "total_trades": len(trades)
+            "total_trades": len(trades),
+            "win_rate": round(win_rate, 4)
         }
     except Exception as e:
         return {"error": str(e)}
