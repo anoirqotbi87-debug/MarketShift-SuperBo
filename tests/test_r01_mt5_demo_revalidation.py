@@ -62,3 +62,78 @@ def test_r01_bypassed_when_enforce_demo_only_false(monkeypatch):
     conn = MT5Connector(login=123456, password="x", server="Exness-MT5Trial16", enforce_demo_only=False)
     monkeypatch.setattr(conn, "get_account_info", lambda: None)
     assert conn.revalidate_demo_identity(force=True) is True
+
+
+def test_connect_stabilizes_transient_none_and_stale_login(monkeypatch):
+    import infrastructure.mt5_connector as mod
+
+    fake_mt5 = SimpleNamespace(
+        initialize=lambda **kwargs: True,
+        shutdown=lambda: True,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mod, "mt5", fake_mt5)
+
+    conn = MT5Connector(login=987654, password="secret", server="Exness-MT5Trial16", enforce_demo_only=True)
+    conn._connect_account_wait_attempts = 4
+    conn._connect_account_wait_interval_s = 0.0
+
+    seq = iter([
+        None,
+        SimpleNamespace(login=111111, server="Exness-MT5Trial16", trade_mode=0, is_certified_demo=True),
+        SimpleNamespace(login=987654, server="Exness-MT5Trial16", trade_mode=0, is_certified_demo=True),
+    ])
+    monkeypatch.setattr(conn, "get_account_info", lambda: next(seq))
+
+    assert conn.connect() is True
+    assert conn.connected is True
+
+
+def test_connect_rejects_real_account_with_explicit_reason(monkeypatch):
+    import infrastructure.mt5_connector as mod
+
+    shutdown_called = {"n": 0}
+    fake_mt5 = SimpleNamespace(
+        initialize=lambda **kwargs: True,
+        shutdown=lambda: shutdown_called.__setitem__("n", shutdown_called["n"] + 1),
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mod, "mt5", fake_mt5)
+
+    conn = MT5Connector(login=987654, password="secret", server="Exness-MT5Real20", enforce_demo_only=True)
+    conn._connect_account_wait_attempts = 3
+    conn._connect_account_wait_interval_s = 0.0
+    monkeypatch.setattr(
+        conn,
+        "get_account_info",
+        lambda: SimpleNamespace(login=987654, server="Exness-MT5Real20", trade_mode=2, is_certified_demo=False),
+    )
+
+    with pytest.raises(PermissionError, match="trade_mode=2.*non certifié démo"):
+        conn.connect()
+    assert conn.connected is False
+    assert shutdown_called["n"] == 1
+
+
+def test_connect_rejects_persistent_login_mismatch(monkeypatch):
+    import infrastructure.mt5_connector as mod
+
+    fake_mt5 = SimpleNamespace(
+        initialize=lambda **kwargs: True,
+        shutdown=lambda: True,
+        last_error=lambda: (0, "ok"),
+    )
+    monkeypatch.setattr(mod, "mt5", fake_mt5)
+
+    conn = MT5Connector(login=987654, password="secret", server="Exness-MT5Trial16", enforce_demo_only=True)
+    conn._connect_account_wait_attempts = 2
+    conn._connect_account_wait_interval_s = 0.0
+    monkeypatch.setattr(
+        conn,
+        "get_account_info",
+        lambda: SimpleNamespace(login=472866380, server="Exness-MT5Trial16", trade_mode=0, is_certified_demo=True),
+    )
+
+    with pytest.raises(PermissionError, match="resté connecté sur le compte #472866380"):
+        conn.connect()
+    assert conn.connected is False

@@ -41,6 +41,8 @@ class MT5Connector(IBrokerConnector):
         self._has_indeterminate_primary_order: bool = False
         self._last_identity_check_ts: float = 0.0
         self._identity_revalidation_interval_s: float = 60.0
+        self._connect_account_wait_attempts: int = 8
+        self._connect_account_wait_interval_s: float = 0.25
 
     @property
     def read_only(self) -> bool:
@@ -208,9 +210,46 @@ class MT5Connector(IBrokerConnector):
                     
         self.connected = True
         if self.enforce_demo_only:
-            if not self.is_demo_account():
+            attempts = max(1, int(getattr(self, "_connect_account_wait_attempts", 8)))
+            interval_s = max(0.0, float(getattr(self, "_connect_account_wait_interval_s", 0.25)))
+            expected_login = int(self.login or 0)
+            expected_server = str(self.server or "").strip()
+            acc = None
+            for idx in range(attempts):
+                acc = self.get_account_info()
+                if acc is not None:
+                    login_ok = expected_login <= 0 or int(acc.login) == expected_login
+                    server_ok = not expected_server or str(acc.server).strip().casefold() == expected_server.casefold()
+                    # Si le compte attendu est déjà actif mais non démo, rejet fail-closed immédiat.
+                    if login_ok and server_ok and not acc.is_certified_demo:
+                        break
+                    if login_ok and server_ok and acc.is_certified_demo:
+                        break
+                if idx < attempts - 1 and interval_s > 0:
+                    time.sleep(interval_s)
+
+            if acc is None:
                 self.disconnect()
-                raise PermissionError("Connexion rompue : compte non certifié démo interdit (enforce_demo_only=True)")
+                raise PermissionError(
+                    "Connexion rompue : AccountInfo MT5 indisponible après initialisation (enforce_demo_only=True)"
+                )
+            if expected_login > 0 and int(acc.login) != expected_login:
+                self.disconnect()
+                raise PermissionError(
+                    f"Connexion rompue : MT5 est resté connecté sur le compte #{acc.login} ({acc.server}) "
+                    f"au lieu du compte configuré #{expected_login} ({expected_server})"
+                )
+            if expected_server and str(acc.server).strip().casefold() != expected_server.casefold():
+                self.disconnect()
+                raise PermissionError(
+                    f"Connexion rompue : serveur MT5 actif '{acc.server}' différent du serveur configuré '{expected_server}'"
+                )
+            if not acc.is_certified_demo:
+                self.disconnect()
+                raise PermissionError(
+                    f"Connexion rompue : compte #{acc.login} ({acc.server}, trade_mode={acc.trade_mode}) "
+                    "non certifié démo interdit (enforce_demo_only=True)"
+                )
         logging.info(f"Connecté à MT5 avec succès (Serveur: {self.server})")
         return True
 

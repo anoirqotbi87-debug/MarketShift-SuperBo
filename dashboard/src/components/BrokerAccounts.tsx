@@ -104,7 +104,7 @@ export default function BrokerAccounts({ accountInfo }: BrokerAccountsProps) {
 
   const notify = useCallback((kind: "ok" | "err", msg: string) => {
     setToast({ kind, msg });
-    window.setTimeout(() => setToast(null), 4000);
+    window.setTimeout(() => setToast(null), kind === "err" ? 7000 : 4000);
   }, []);
 
   const refresh = useCallback(async (silent = false) => {
@@ -179,7 +179,7 @@ export default function BrokerAccounts({ accountInfo }: BrokerAccountsProps) {
               <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-300">
                 Comptes Broker
               </h3>
-              <p className="text-[10px] text-zinc-500">Multi-comptes MT5 · bascule à chaud</p>
+              <p className="text-[10px] text-zinc-500">Multi-comptes MT5 · comptes DÉMO validés</p>
             </div>
           </div>
           <span

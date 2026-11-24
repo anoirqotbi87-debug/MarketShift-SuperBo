@@ -543,12 +543,46 @@ export async function connectBrokerAccount(params: {
   return requestWithTimeout<BrokerConnectResponse>("/brokers/connect", params);
 }
 
-/** Bascule à chaud le bot sur le compte donné. */
+/** Bascule le bot sur le compte donné (retourne le détail exact en cas de 403/409/503). */
 export async function switchActiveBroker(accountId: number): Promise<BrokerSwitchResponse | null> {
-  return request<BrokerSwitchResponse>("/brokers/switch-active", {
-    method: "POST",
-    body: JSON.stringify({ account_id: accountId }),
-  });
+  const controller = new AbortController();
+  const timer =
+    typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 12000) : null;
+  try {
+    const key = getApiKey();
+    const res = await fetch(`${currentApiUrl}/brokers/switch-active`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(key ? { "X-API-Key": key } : {}),
+      },
+      body: JSON.stringify({ account_id: accountId }),
+    });
+    let payload: { success?: boolean; error?: string; detail?: string; account?: BrokerAccount } | null = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+    if (res.status === 401) {
+      setAuthErrorStatus(401);
+      return { success: false, error: payload?.detail || "Clé API manquante ou invalide (HTTP 401)" };
+    }
+    if (!res.ok) {
+      const detail = payload?.detail || payload?.error || `HTTP ${res.status}`;
+      if (res.status === 403 && !detail.toLowerCase().includes("demo")) {
+        setAuthErrorStatus(403);
+      }
+      return { success: false, error: detail };
+    }
+    setAuthErrorStatus(null);
+    return (payload as BrokerSwitchResponse) ?? { success: false, error: "Réponse invalide du serveur" };
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
 }
 
 /** Supprime un compte enregistré. */
