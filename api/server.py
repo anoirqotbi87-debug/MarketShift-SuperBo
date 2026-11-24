@@ -684,21 +684,29 @@ def get_account_information(api_key: str = Depends(verify_api_key)):
 
 @app.get("/ml-latency")
 def get_ml_latency(api_key: str = Depends(verify_api_key)):
-    import random
-    # Simulation d'un ping / temps d'inférence ONNX
-    base_latency = 12.4
-    jitter = random.uniform(-1.5, 2.5)
-    total = max(4.0, round(base_latency + jitter, 1))
-    prep = round(total * 0.25, 1)
-    onnx = round(total * 0.60, 1)
-    post = round(total - prep - onnx, 1)
+    """Retourne la latence d'inférence ML réelle mesurée par le prédicteur (aucune valeur simulée)."""
+    now_str = datetime.datetime.now().strftime("%H:%M:%S")
+    predictor = getattr(_engine, "ml_predictor", None) if _engine else None
+    last_ms = getattr(predictor, "last_inference_ms", None) if predictor else None
+    if last_ms is None:
+        return {
+            "available": False,
+            "time": now_str,
+            "latencyMs": None,
+            "preprocessMs": None,
+            "onnxInferenceMs": None,
+            "postprocessMs": None,
+            "batchSize": 0,
+        }
+    total = round(float(last_ms), 1)
     return {
-        "time": datetime.datetime.now().strftime("%H:%M:%S"),
+        "available": True,
+        "time": now_str,
         "latencyMs": total,
-        "preprocessMs": prep,
-        "onnxInferenceMs": onnx,
-        "postprocessMs": post,
-        "batchSize": 1
+        "preprocessMs": None,
+        "onnxInferenceMs": total,
+        "postprocessMs": None,
+        "batchSize": 1,
     }
 
 @app.get("/system-health")
@@ -1023,9 +1031,9 @@ def get_history(api_key: str = Depends(verify_api_key)):
                     "openTime":   datetime.datetime.fromtimestamp(d.time).strftime("%d/%m %H:%M"),
                     "closeTime":  datetime.datetime.fromtimestamp(d.time).strftime("%d/%m %H:%M"),
                     "closeReason": "TP" if true_pnl > 0 else "SL",
-                    "mlConfidence": 75,
+                    "mlConfidence": None,
                     "tags":       [],
-                    "signalReason": "EMA+RSI/MACD",
+                    "signalReason": (getattr(d, "comment", None) or None),
                 })
         return result
 
@@ -2049,10 +2057,14 @@ def predict_signal(symbol: str = "EURUSD", api_key: str = Depends(verify_api_key
     if not _engine:
         return {"signal": "WAIT", "confidence": 0}
 
-    # 1. Données OHLCV
+    # 1. Données OHLCV (constante portable M1=1 compatible Linux/MetaApi et Windows/MT5)
     try:
-        import MetaTrader5 as mt5
-        df = _engine.connector.get_historical_data(symbol, mt5.TIMEFRAME_M1, 200)
+        try:
+            import MetaTrader5 as mt5
+            tf_m1 = mt5.TIMEFRAME_M1
+        except ImportError:
+            tf_m1 = 1
+        df = _engine.connector.get_historical_data(symbol, tf_m1, 200)
     except Exception:
         df = None
 
@@ -2523,9 +2535,13 @@ async def run_auto_optimizer(
         else:
             if not _engine or not _engine.connector:
                 return {"error": "Moteur non initialisé et aucun fichier CSV fourni."}
-            # Fetch MT5 history (e.g. 1000 bars)
-            import MetaTrader5 as mt5
-            df = _engine.connector.get_historical_data(symbol, mt5.TIMEFRAME_M5, 1000)
+            # Fetch history (constante portable M5=5 compatible Linux/MetaApi et Windows/MT5)
+            try:
+                import MetaTrader5 as mt5
+                tf_m5 = mt5.TIMEFRAME_M5
+            except ImportError:
+                tf_m5 = 5
+            df = _engine.connector.get_historical_data(symbol, tf_m5, 1000)
             if df is None or df.empty:
                 aliases = {
                     "XAUUSD": ["GOLD", "XAUUSD#", "GOLDmicro"],
@@ -2701,52 +2717,67 @@ def get_equity_curve(timeframe: str = "1D", api_key: str = Depends(verify_api_ke
 def get_benchmark_curve(timeframe: str = "1M", asset: str = "BASKET_TOP5", api_key: str = Depends(verify_api_key)):
     if not _engine or not _engine.connector:
         return []
-        
+
     try:
-        import MetaTrader5 as mt5
         import pandas as pd
-        
+
         now = datetime.datetime.now()
-        days_map = {'1W': 7, '1M': 30, '3M': 90, 'YTD': now.timetuple().tm_yday, 'ALL': 365}
+        days_map = {"1D": 1, "1W": 7, "1M": 30, "3M": 90, "YTD": now.timetuple().tm_yday, "ALL": 365}
         days = days_map.get(timeframe, 30)
-        
+
         symbol = "EURUSD" if asset == "EURUSD" else "BTCUSD" if asset == "BTCUSD" else "XAUUSD" if asset == "XAUUSD" else "EURUSD"
-        
-        # Fallback de résolution de symboles (MT5 aliases)
-        info = mt5.symbol_info(symbol)
-        if info is None:
-            aliases = {
-                "XAUUSD": ["GOLD", "XAUUSD#", "GOLDmicro"],
-                "BTCUSD": ["BTCUSD#", "BITCOIN"],
-                "EURUSD": ["EURUSD#", "EURUSDmicro"]
-            }
-            if symbol in aliases:
-                for alias in aliases[symbol]:
-                    if mt5.symbol_info(alias) is not None:
-                        symbol = alias
-                        break
-                        
-        tf_mt5 = mt5.TIMEFRAME_D1 if days >= 30 else mt5.TIMEFRAME_H4
-        # Assurer la sélection du symbole avant la requête
-        mt5.symbol_select(symbol, True)
-        rates = mt5.copy_rates_from_pos(symbol, tf_mt5, 0, min(days * (6 if days < 30 else 1), 500))
-        
-        if rates is None or len(rates) == 0:
+        connector = _engine.connector
+        resolved = _resolve_broker_symbol(connector, symbol)
+
+        # Constantes portables MT5 (H1=16385, H4=16388, D1=16408)
+        if days <= 1:
+            tf_code, bar_count, fmt = 16385, 24, "%H:%M"
+        elif days < 30:
+            tf_code, bar_count, fmt = 16388, min(days * 6, 500), "%d %b"
+        else:
+            tf_code, bar_count, fmt = 16408, min(days, 500), "%d %b"
+
+        df = None
+        try:
+            import MetaTrader5 as mt5
+            if mt5.symbol_info(resolved) is None and resolved != symbol:
+                resolved = symbol
+            mt5.symbol_select(resolved, True)
+            rates = mt5.copy_rates_from_pos(resolved, tf_code, 0, bar_count)
+            if rates is not None and len(rates) > 0:
+                df = pd.DataFrame(rates)
+                df["time"] = pd.to_datetime(df["time"], unit="s")
+        except ImportError:
+            pass
+
+        if (df is None or df.empty) and hasattr(connector, "get_historical_data"):
+            df_alt = connector.get_historical_data(symbol, tf_code, bar_count)
+            if df_alt is not None and len(df_alt) > 0:
+                df = df_alt.copy()
+                df.columns = [c.lower() for c in df.columns]
+                if "time" not in df.columns:
+                    df["time"] = pd.date_range(end=now, periods=len(df), freq="h" if days <= 1 else "D")
+
+        if df is None or df.empty or "close" not in df.columns:
             return []
-            
-        df = pd.DataFrame(rates)
-        df['time'] = pd.to_datetime(df['time'], unit='s')
-        
-        initial_price = df.iloc[0]['close']
-        
+
+        initial_price = float(df.iloc[0]["close"])
+        if initial_price <= 0:
+            return []
+
+        state_mgr = getattr(_engine, "state_manager", None)
+        acc = getattr(state_mgr, "account", None) if state_mgr else None
+        base_equity = float(acc.balance) if (acc is not None and getattr(acc, "balance", 0) > 0) else 10000.0
+
         points = []
         for _, row in df.iterrows():
-            return_pct = ((row['close'] - initial_price) / initial_price)
+            return_pct = (float(row["close"]) - initial_price) / initial_price
+            t_val = row["time"]
+            t_str = t_val.strftime(fmt) if hasattr(t_val, "strftime") else str(t_val)
             points.append({
-                "time": row['time'].strftime("%d %b"),
-                "benchmarkEquity": 10000 * (1 + return_pct)
+                "time": t_str,
+                "benchmarkEquity": round(base_equity * (1.0 + return_pct), 2),
             })
-            
         return points
     except Exception as e:
         logging.error(f"[API] Erreur /benchmark-curve: {e}")

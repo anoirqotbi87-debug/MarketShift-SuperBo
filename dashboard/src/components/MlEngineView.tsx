@@ -62,7 +62,7 @@ export default function MlEngineView() {
 
   const loadLatency = useCallback(async () => {
     const l = await fetchMlLatency();
-    if (l) {
+    if (l && typeof l.latencyMs === "number") {
       setLatency(l);
       setLatencyHistory((prev) => {
         const next = [...prev, l].slice(-60);
