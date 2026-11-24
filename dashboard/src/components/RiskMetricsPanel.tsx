@@ -313,10 +313,16 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
               <Clock className="h-3.5 w-3.5 text-amber-400" />
             </div>
             <p className="mt-1.5 font-mono text-xl font-bold text-amber-300">
-              {exec.last_routing_latency_ms.toFixed(1)} <span className="text-xs text-zinc-500 font-normal">ms</span>
+              {hasTelemetry ? (
+                <>
+                  {exec.last_routing_latency_ms.toFixed(1)} <span className="text-xs text-zinc-500 font-normal">ms</span>
+                </>
+              ) : (
+                "—"
+              )}
             </p>
             <p className="text-[10px] text-zinc-500">
-              Moyenne historique: {exec.avg_routing_latency_ms.toFixed(1)} ms
+              {hasTelemetry ? `Moyenne historique: ${exec.avg_routing_latency_ms.toFixed(1)} ms` : "En attente de connexion"}
             </p>
           </div>
 
@@ -327,7 +333,13 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
               <Zap className="h-3.5 w-3.5 text-indigo-400" />
             </div>
             <p className="mt-1.5 font-mono text-xl font-bold text-indigo-300">
-              {exec.avg_slippage_pips.toFixed(2)} <span className="text-xs text-zinc-500 font-normal">pips</span>
+              {hasTelemetry ? (
+                <>
+                  {exec.avg_slippage_pips.toFixed(2)} <span className="text-xs text-zinc-500 font-normal">pips</span>
+                </>
+              ) : (
+                "—"
+              )}
             </p>
             <p className="text-[10px] text-zinc-500">
               Écart moyen prix demandé / exécuté
@@ -356,7 +368,11 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
               Motifs de Rejet Enregistrés par le PreTradeValidator ({reasonsList.length} règles sous surveillance)
             </h4>
             <span className="text-[10px] text-zinc-500">
-              {totalRejections === 0 ? "Aucun rejet — Flux 100% nominal" : `${totalRejections} rejets au total`}
+              {!hasTelemetry
+                ? "Hors ligne — télémétrie pré-trade en attente"
+                : totalRejections === 0
+                  ? "Aucun rejet — Flux 100% nominal"
+                  : `${totalRejections} rejets au total`}
             </span>
           </div>
 
