@@ -948,26 +948,14 @@ def export_history(symbol: str = "EURUSD", timeframe: str = "M15", num_bars: int
     if num_bars > 100000:
         raise HTTPException(status_code=400, detail="Maximum 100000 bars (OOM protection)")
         
-    import pandas as pd
-    import MetaTrader5 as mt5
     from fastapi.responses import Response
     import io
     
     if not _engine or not _engine.connector:
-        raise HTTPException(status_code=500, detail="Moteur non initialisé")
+        raise HTTPException(status_code=503, detail="Moteur non initialisé")
         
     try:
-        # Convert timeframe string to MT5 timeframe constant
-        tf_map = {
-            "M1": mt5.TIMEFRAME_M1,
-            "M5": mt5.TIMEFRAME_M5,
-            "M15": mt5.TIMEFRAME_M15,
-            "M30": mt5.TIMEFRAME_M30,
-            "H1": mt5.TIMEFRAME_H1,
-            "H4": mt5.TIMEFRAME_H4,
-            "D1": mt5.TIMEFRAME_D1
-        }
-        tf = tf_map.get(timeframe, mt5.TIMEFRAME_M15)
+        tf = Config.parse_timeframe(timeframe or "M15")
         
         # Utiliser le connecteur centralisé plutôt que mt5 direct pour bénéficier du retry et du symbol_select
         df = _engine.connector.get_historical_data(symbol, tf, num_bars)
@@ -1006,6 +994,8 @@ def export_history(symbol: str = "EURUSD", timeframe: str = "M15", num_bars: int
         response.headers["Content-Disposition"] = f"attachment; filename={symbol}_{timeframe}_historical_data.csv"
         response.headers["Access-Control-Expose-Headers"] = "Content-Disposition"
         return response
+    except HTTPException:
+        raise
     except Exception as e:
         logging.error(f"[API] Erreur export-history: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2477,38 +2467,56 @@ import io
 
 @app.post("/backtest")
 async def run_historical_backtest(
-    file: UploadFile = File(...),
+    file: Optional[UploadFile] = File(None),
     symbol: str = Form("EURUSD"),
     initial_capital: float = Form(10000.0),
+    timeframe: str = Form("M15"),
+    num_bars: int = Form(2000),
     api_key: str = Depends(verify_api_key)
 ):
     """
-    Exécute un backtest historique réel sur le CSV fourni par l'utilisateur.
+    Exécute un backtest historique réel sur le CSV fourni ou directement sur
+    l'historique MT5 du symbole si aucun fichier CSV n'est uploadé.
     """
     try:
-        # Lire le contenu du fichier (avec borne de sécurité 20 Mo)
-        content = await file.read()
-        if len(content) > 20 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="Taille du fichier supérieure à la limite autorisée (20 Mo).")
-        
-        # Charger avec Pandas (en essayant de deviner le format)
-        try:
-            df = pd.read_csv(io.StringIO(content.decode('utf-8')))
-        except Exception:
-            df = pd.read_csv(io.StringIO(content.decode('utf-8')), sep=';')
+        data_source = "csv"
+        if file is not None and getattr(file, "filename", None):
+            # Lire le contenu du fichier (avec borne de sécurité 20 Mo)
+            content = await file.read()
+            if len(content) > 20 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Taille du fichier supérieure à la limite autorisée (20 Mo).")
             
-        # Nettoyage des colonnes basique
-        df.columns = [c.strip().lower() for c in df.columns]
-        
-        if 'open' not in df.columns or 'close' not in df.columns:
-            return {"error": "Le CSV doit contenir au moins les colonnes 'open' et 'close'."}
+            # Charger avec Pandas (en essayant de deviner le format)
+            try:
+                df = pd.read_csv(io.StringIO(content.decode('utf-8')))
+            except Exception:
+                df = pd.read_csv(io.StringIO(content.decode('utf-8')), sep=';')
+                
+            # Nettoyage des colonnes basique
+            df.columns = [c.strip().lower() for c in df.columns]
+            
+            if 'open' not in df.columns or 'close' not in df.columns:
+                return {"error": "Le CSV doit contenir au moins les colonnes 'open' et 'close'."}
+        else:
+            data_source = "mt5"
+            if not _engine or not _engine.connector:
+                return {"error": "Moteur non initialisé et aucun fichier CSV fourni."}
+            bars = max(100, min(int(num_bars or 2000), 100000))
+            tf = Config.parse_timeframe(timeframe or "M15")
+            df = _engine.connector.get_historical_data(symbol, tf, bars)
+            if df is None or df.empty:
+                return {"error": f"Aucune bougie historique MT5 disponible pour {symbol} ({timeframe})."}
+            df.columns = [str(c).strip().lower() for c in df.columns]
             
         # Lancer le backtest
         from application.backtester import Backtester
         
-        logging.info(f"[API] Lancement Backtest pour {symbol} sur {len(df)} bougies uploadées.")
+        logging.info(f"[API] Lancement Backtest ({data_source}) pour {symbol} sur {len(df)} bougies.")
         tester = Backtester(initial_balance=initial_capital)
         report = tester.run(df, symbol)
+        if isinstance(report, dict):
+            report.setdefault("source", data_source)
+            report.setdefault("bars_count", len(df))
         return report
         
     except HTTPException:

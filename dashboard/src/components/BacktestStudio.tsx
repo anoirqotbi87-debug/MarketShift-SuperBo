@@ -10,13 +10,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { FileUp, Loader2, Play, TrendingUp } from "lucide-react";
-import { runBacktest } from "@/lib/api";
+import { Download, FileUp, Loader2, Play, TrendingUp, X } from "lucide-react";
+import { downloadHistoryCsv, runBacktest } from "@/lib/api";
 import { simulateEquityCurve } from "@/lib/engine";
 import type { BacktestReport } from "@/types/trading";
 
 const PERIODS = ["1 mois", "3 mois", "1 an"] as const;
 type Period = (typeof PERIODS)[number];
+
+const TIMEFRAMES = ["M5", "M15", "H1"] as const;
+type BacktestTimeframe = (typeof TIMEFRAMES)[number];
+
+function estimateBars(period: Period, tf: BacktestTimeframe): number {
+  const days = period === "1 mois" ? 30 : period === "3 mois" ? 90 : 365;
+  const barsPerDay = tf === "M5" ? 288 : tf === "M15" ? 96 : 24;
+  return Math.min(50000, Math.max(500, Math.round(days * barsPerDay * 0.72)));
+}
 
 const BACKTEST_SYMBOLS = [
   "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
@@ -50,17 +59,40 @@ function CustomTooltip({ active, payload, label }: any) {
 export default function BacktestStudio() {
   const [symbol, setSymbol] = useState("EURUSD");
   const [period, setPeriod] = useState<Period>("1 mois");
+  const [timeframe, setTimeframe] = useState<BacktestTimeframe>("M15");
   const [capital, setCapital] = useState(10000);
   const [riskPerTrade, setRiskPerTrade] = useState(1.5);
   const [slPips, setSlPips] = useState(25);
   const [tpPips, setTpPips] = useState(50);
   const [file, setFile] = useState<File | null>(null);
+  const [extracting, setExtracting] = useState(false);
+  const [extractMsg, setExtractMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [running, setRunning] = useState(false);
   const [report, setReport] = useState<BacktestReport | null>(null);
   const [curve, setCurve] = useState<Array<{ time: string; equity: number; label: string }>>([]);
   const [buyHold, setBuyHold] = useState<SimulatedRow[]>([]);
-  const [mode, setMode] = useState<"idle" | "backend" | "simulated">("idle");
+  const [mode, setMode] = useState<"idle" | "backend_mt5" | "backend_csv" | "simulated">("idle");
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExtractCsv = async () => {
+    setExtracting(true);
+    setExtractMsg(null);
+    const numBars = estimateBars(period, timeframe);
+    const res = await downloadHistoryCsv({ symbol, timeframe, numBars, triggerDownload: true });
+    if (res.ok && res.file) {
+      setFile(res.file);
+      setExtractMsg({
+        ok: true,
+        text: `CSV extrait (${res.filename}) et pré-chargé pour le backtest.`,
+      });
+    } else {
+      setExtractMsg({
+        ok: false,
+        text: res.error || "Impossible d'extraire les bougies depuis MT5.",
+      });
+    }
+    setExtracting(false);
+  };
 
   const exportCsv = () => {
     if (!report) return;
@@ -91,22 +123,21 @@ export default function BacktestStudio() {
     setBuyHold([]);
     setMode("idle");
 
-    if (file) {
-      const res = await runBacktest({ symbol, initialCapital: capital, file });
-      if (res && !res.error) {
-        setReport(res);
-        setMode("backend");
-        const eq = Array.isArray(res.equity_curve)
-          ? res.equity_curve.map((p, i) => ({
-              time: typeof p.time === "string" ? p.time : String(i),
-              equity: Number(p.equity),
-              label: "Stratégie",
-            }))
-          : [];
-        setCurve(eq);
-        setRunning(false);
-        return;
-      }
+    const numBars = estimateBars(period, timeframe);
+    const res = await runBacktest({ symbol, initialCapital: capital, file, timeframe, numBars });
+    if (res && !res.error) {
+      setReport(res);
+      setMode(file ? "backend_csv" : "backend_mt5");
+      const eq = Array.isArray(res.equity_curve)
+        ? res.equity_curve.map((p, i) => ({
+            time: typeof p.time === "string" ? p.time : String(i),
+            equity: Number(p.equity),
+            label: "Stratégie",
+          }))
+        : [];
+      setCurve(eq);
+      setRunning(false);
+      return;
     }
 
     // Simulation client si pas de fichier ou backend injoignable.
@@ -174,6 +205,19 @@ export default function BacktestStudio() {
         </div>
 
         <label className="mt-3 flex items-center justify-between gap-2">
+          <span className="text-[10px] uppercase tracking-wider text-zinc-500">Timeframe MT5</span>
+          <select
+            value={timeframe}
+            onChange={(e) => setTimeframe(e.target.value as BacktestTimeframe)}
+            className="w-28 rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none"
+          >
+            {TIMEFRAMES.map((tf) => (
+              <option key={tf} value={tf}>{tf}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="mt-3 flex items-center justify-between gap-2">
           <span className="text-[10px] uppercase tracking-wider text-zinc-500">Capital initial</span>
           <input
             type="number"
@@ -221,15 +265,43 @@ export default function BacktestStudio() {
           </label>
         </div>
 
-        {/* Upload CSV (optionnel) */}
-        <div className="mt-4">
+        {/* Extraction MT5 + Upload CSV (optionnel) */}
+        <div className="mt-4 space-y-2">
           <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-700 bg-zinc-900/60 px-3 py-3 text-xs text-zinc-400 transition hover:border-cyan-800 hover:text-cyan-300"
+            type="button"
+            onClick={handleExtractCsv}
+            disabled={extracting}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-emerald-800/70 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            <FileUp className="h-4 w-4" />
-            {file ? `Fichier : ${file.name}` : "Charger un CSV historique (optionnel)"}
+            {extracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {extracting ? `Extraction ${symbol} (${timeframe})…` : `Extraire & télécharger CSV MT5 (${symbol})`}
           </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-700 bg-zinc-900/60 px-3 py-2.5 text-xs text-zinc-400 transition hover:border-cyan-800 hover:text-cyan-300"
+            >
+              <FileUp className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                {file ? `CSV : ${file.name}` : "Ou charger un CSV local (optionnel)"}
+              </span>
+            </button>
+            {file && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFile(null);
+                  setExtractMsg(null);
+                }}
+                title="Retirer le fichier CSV"
+                className="rounded-lg border border-zinc-800 bg-zinc-900 p-2.5 text-zinc-400 hover:border-rose-800 hover:text-rose-300"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
           <input
             ref={fileInputRef}
             type="file"
@@ -237,8 +309,13 @@ export default function BacktestStudio() {
             className="hidden"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
-          <p className="mt-1.5 text-[10px] text-zinc-600">
-            Sans fichier : simulations montrées à des fins de démonstration.
+          {extractMsg && (
+            <p className={`text-[10px] ${extractMsg.ok ? "text-emerald-400" : "text-rose-400"}`}>
+              {extractMsg.text}
+            </p>
+          )}
+          <p className="text-[10px] text-zinc-500">
+            Sans CSV : le backtest utilise directement l&apos;historique MT5 du bot (fallback simulation si hors ligne).
           </p>
         </div>
 
@@ -251,9 +328,19 @@ export default function BacktestStudio() {
           Lancer le backtest
         </button>
 
+        {mode === "backend_mt5" && (
+          <p className="mt-2 text-center text-[10px] text-emerald-400">
+            Backtest réel exécuté sur l&apos;historique MT5 ({symbol} · {timeframe})
+          </p>
+        )}
+        {mode === "backend_csv" && (
+          <p className="mt-2 text-center text-[10px] text-cyan-400">
+            Backtest réel exécuté sur le fichier CSV chargé
+          </p>
+        )}
         {mode === "simulated" && (
           <p className="mt-2 text-center text-[10px] text-amber-400">
-            Simulation client (backend injoignable ou CSV absent)
+            Simulation client (backend MT5 injoignable ou historique indisponible)
           </p>
         )}
       </section>
