@@ -197,6 +197,7 @@ class Engine:
         # File de reconciliation des ordres fantomes (suite a timeout MT5)
         self._pending_reconciliation: list = []
         self._known_position_tickets: set = set()
+        self._ticket_strategy_map: Dict[int, tuple] = {}
 
         self._last_signal_candle: Dict[str, datetime.datetime] = {}
 
@@ -1015,6 +1016,7 @@ class Engine:
             'order_comment': order_comment,
             'pre_snapshot_ok': pre_snapshot_ok,
             'pre_existing_tickets': list(pre_tickets),
+            'source': getattr(validated_signal, 'source', None),
             'metadata': validated_signal.metadata
         }
         if hasattr(self.pretrade_validator, "record_order_timestamp"):
@@ -1083,6 +1085,68 @@ class Engine:
 
         return "Closed / Market"
 
+    @staticmethod
+    def _parse_strategy_sources(source: Optional[str]) -> list:
+        """Extrait la liste des noms de stratégies depuis signal.source (simple ou Confluence_A+B)."""
+        if not source or not isinstance(source, str):
+            return []
+        cleaned = source.strip()
+        if not cleaned or cleaned == "Aggregator_Single":
+            return []
+        if cleaned.startswith("Confluence_"):
+            raw = cleaned[len("Confluence_"):]
+            return [s.strip() for s in raw.split("+") if s.strip()]
+        return [cleaned]
+
+    def _record_ticket_strategy(self, ticket, symbol: str, source: Optional[str]) -> None:
+        """Mémorise le couple (symbole canonique, stratégies) associé à un ticket ouvert (C6)."""
+        try:
+            ticket_id = int(ticket)
+        except (TypeError, ValueError):
+            return
+        if ticket_id <= 0:
+            return
+        strategies = self._parse_strategy_sources(source)
+        if not strategies:
+            return
+        canonical_sym = Config.canonicalize_symbol(str(symbol or ""))
+        if not canonical_sym:
+            return
+        mapping = getattr(self, "_ticket_strategy_map", None)
+        if mapping is None:
+            mapping = {}
+            self._ticket_strategy_map = mapping
+        mapping[ticket_id] = (canonical_sym, strategies)
+
+    def _record_closed_deal_strategy_outcome(self, deal) -> None:
+        """Alimente SignalAggregator.record_strategy_outcome() à la clôture d'un deal (C6)."""
+        mapping = getattr(self, "_ticket_strategy_map", None)
+        if not mapping:
+            return
+        pos_id = int(getattr(deal, "position_id", 0) or 0)
+        deal_ticket = int(getattr(deal, "ticket", 0) or 0)
+        entry = None
+        if pos_id and pos_id in mapping:
+            entry = mapping.pop(pos_id, None)
+        elif deal_ticket and deal_ticket in mapping:
+            entry = mapping.pop(deal_ticket, None)
+        if not entry:
+            return
+
+        canonical_sym, strategy_names = entry
+        aggregators = getattr(self, "_symbol_aggregators", None) or {}
+        agg = aggregators.get(canonical_sym)
+        if agg is None or not hasattr(agg, "record_strategy_outcome"):
+            return
+
+        pnl = float(getattr(deal, "profit", 0.0) or 0.0)
+        for strat_name in strategy_names:
+            agg.record_strategy_outcome(strat_name, pnl)
+        logging.info(
+            f"[Engine][C6] Outcome enregistré ({canonical_sym}) | "
+            f"Stratégies={','.join(strategy_names)} | PnL={pnl:+.2f}"
+        )
+
     def _refresh_kelly_history(self):
         """Récupère l'historique réel MT5 pour alimenter le Kelly Criterion et notifier les clôtures (Thread-Safe)."""
         try:
@@ -1132,6 +1196,14 @@ class Engine:
                     )
                     if is_close_deal:
                         new_closed_deals.append(d)
+
+            # Étape 1b : Retour de performance vers l'allocateur adaptatif C6 (indépendant de Telegram)
+            if new_closed_deals:
+                for d in new_closed_deals:
+                    try:
+                        self._record_closed_deal_strategy_outcome(d)
+                    except Exception as c6_err:
+                        logging.error(f"[Engine][C6] Erreur enregistrement outcome deal #{getattr(d, 'ticket', '?')}: {c6_err}")
 
             # Étape 2 : Notification Telegram des positions clôturées
             if self.notifier and new_closed_deals:
@@ -1610,6 +1682,9 @@ class Engine:
                     )
                     if 'ticket' in result:
                         self._known_position_tickets.add(result['ticket'])
+                        self._record_ticket_strategy(
+                            result['ticket'], payload.get('symbol', ''), payload.get('source')
+                        )
                     logging.info(
                         f"[Engine] ✅ Ordre exécuté ! Ticket: {result.get('ticket')} | "
                         f"Prix: {_exec_price} | Volume: {result.get('volume', payload.get('volume'))} | Latence: {_latency_ms:.1f}ms"
