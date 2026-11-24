@@ -83,7 +83,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
     {
       label: "Profit Factor",
       value: profitFactor > 900 ? "∞" : profitFactor.toFixed(2),
-      sub: `Expectancy ${fmt(kpi?.expectancy ?? 0)} $ · R/R ${(kelly.rrRatio ?? 0).toFixed(2)}`,
+      sub: `Exp. ${fmt(kpi?.expectancy ?? 0)} $ · R/R ${(kelly.rrRatio ?? 0).toFixed(2)}`,
       icon: <Scale className="h-4 w-4 text-amber-400" />,
       accent: "text-zinc-100",
     },
@@ -100,7 +100,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
             {c.icon}
           </div>
           <p className={`mt-2 font-mono text-lg font-semibold leading-none ${c.accent}`}>{c.value}</p>
-          <p className="mt-1.5 truncate text-[11px] text-zinc-500">{c.sub}</p>
+          <p className="mt-1.5 truncate text-[11px] text-zinc-500" title={c.sub}>{c.sub}</p>
           {c.gauge !== undefined && (
             <div className="mt-2">
               <div className="h-1 w-full overflow-hidden rounded-full bg-zinc-800">

@@ -619,7 +619,7 @@ export default function GridSearch() {
                         <td className="px-3 py-2 text-right text-cyan-300 font-bold">
                           {r.sharpe.toFixed(2)}
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
                           <span className={r.netProfit >= 0 ? "text-emerald-400 font-semibold" : "text-rose-400 font-semibold"}>
                             {r.netProfit >= 0 ? "+" : ""}
                             {r.netProfit.toLocaleString("fr-FR")} $

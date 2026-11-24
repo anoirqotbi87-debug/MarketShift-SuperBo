@@ -23,7 +23,7 @@ export default function Mt5BridgeView({ snapshot, connected, pingMs, onReconnect
   const [creds, setCreds] = useState(BRIDGE_DEFAULT);
   const [showPass, setShowPass] = useState(false);
   const [locked, setLocked] = useState(true);
-  const [pong, setPong] = useState<string | null>(null);
+  const [pong, setPong] = useState<{ text: string; ok: boolean } | null>(null);
   const [pinging, setPinging] = useState(false);
 
   const { account } = snapshot;
@@ -35,9 +35,15 @@ export default function Mt5BridgeView({ snapshot, connected, pingMs, onReconnect
       const status = await fetchServerStatus();
       const rtt = Math.round(performance.now() - t0);
       if (status) {
-        setPong(`API /status OK en ${rtt} ms · WS ${connected ? `${pingMs ?? rtt} ms` : "en attente"}`);
+        setPong({
+          text: `API /status OK en ${rtt} ms · WS ${connected ? `${pingMs ?? rtt} ms` : "en attente"}`,
+          ok: true,
+        });
       } else {
-        setPong(`Backend injoignable (${rtt} ms) — vérifiez le tunnel ou le serveur local`);
+        setPong({
+          text: `Backend injoignable (${rtt} ms) — vérifiez le tunnel ou le serveur local`,
+          ok: false,
+        });
       }
     } finally {
       setPinging(false);
@@ -64,7 +70,7 @@ export default function Mt5BridgeView({ snapshot, connected, pingMs, onReconnect
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <BridgeStat label="Compte" value={account?.broker ? `${account.broker} · ${account.login}` : "—"} />
+            <BridgeStat label="Compte" value={connected && account?.login ? `${account.broker || "MT5"} · ${account.login}` : "—"} />
             <BridgeStat label="Serveur" value={account?.server || "—"} small />
             <BridgeStat
               label="Latence WS"
@@ -99,7 +105,11 @@ export default function Mt5BridgeView({ snapshot, connected, pingMs, onReconnect
               Forcer la reconnexion WS
             </button>
           </div>
-          {pong && <p className="mt-3 font-mono text-[11px] text-emerald-400">{pong}</p>}
+          {pong && (
+            <p className={`mt-3 font-mono text-[11px] ${pong.ok ? "text-emerald-400" : "text-rose-400"}`}>
+              {pong.text}
+            </p>
+          )}
         </div>
 
         <div className="card p-4">

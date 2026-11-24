@@ -13,14 +13,26 @@ const SYMBOLS = [
 
 interface MarketDepthChartProps {
   symbol?: string;
+  symbols?: string[];
+  onSymbolChange?: (symbol: string) => void;
   height?: number;
 }
 
 /** Carnet d'ordres (DOM) / Bid-Ask réel — backend /market-depth. */
-export default function MarketDepthChart({ symbol = "EURUSD", height = 320 }: MarketDepthChartProps) {
+export default function MarketDepthChart({
+  symbol = "EURUSD",
+  symbols,
+  onSymbolChange,
+  height = 320,
+}: MarketDepthChartProps) {
   const [sym, setSym] = useState(symbol);
   const [data, setData] = useState<MarketDepthData | null>(null);
   const [loading, setLoading] = useState(true);
+  const symbolOptions = symbols?.length ? symbols : SYMBOLS;
+
+  useEffect(() => {
+    setSym(symbol);
+  }, [symbol]);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,11 +97,15 @@ export default function MarketDepthChart({ symbol = "EURUSD", height = 320 }: Ma
           )}
         </div>
         <select
+          aria-label="Symbole du carnet"
           value={sym}
-          onChange={(e) => setSym(e.target.value)}
+          onChange={(e) => {
+            setSym(e.target.value);
+            onSymbolChange?.(e.target.value);
+          }}
           className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 font-mono text-xs text-zinc-200 focus:border-cyan-700 focus:outline-none"
         >
-          {SYMBOLS.map((s) => (
+          {symbolOptions.map((s) => (
             <option key={s} value={s}>
               {s}
             </option>

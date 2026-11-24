@@ -427,7 +427,7 @@ export default function SymbolManager({ snapshot }: SymbolManagerProps) {
         </div>
 
         {/* Onglets de catégories */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-t border-zinc-800/80 pt-3">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-zinc-800/80 pt-3">
           <Filter className="h-3.5 w-3.5 text-zinc-500 shrink-0 mr-1" />
           {CATEGORIES.map((cat) => {
             const isSel = selectedCategory === cat;

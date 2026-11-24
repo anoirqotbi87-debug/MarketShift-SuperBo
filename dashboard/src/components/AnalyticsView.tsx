@@ -59,14 +59,14 @@ export default function AnalyticsView({ snapshot }: AnalyticsViewProps) {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <PositionDistribution snapshot={snapshot} />
             <div className="flex flex-col gap-3">
-              <MarketDepthChart symbol={depthSymbol} />
+              <MarketDepthChart symbol={depthSymbol} symbols={depthSymbols} onSymbolChange={setDepthSymbol} />
             </div>
           </div>
         </>
       )}
 
       {tab === "depth" && (
-        <MarketDepthChart symbol={depthSymbol} />
+        <MarketDepthChart symbol={depthSymbol} symbols={depthSymbols} onSymbolChange={setDepthSymbol} />
       )}
 
       {tab === "news" && <NewsFeed />}
