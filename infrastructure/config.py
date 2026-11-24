@@ -25,7 +25,6 @@ class AppConfig(BaseSettings):
         default="EURUSD,GBPUSD,USDJPY,XAUUSD", 
         validation_alias="TRADING_SYMBOLS"
     )
-    MAX_POSITIONS: int = Field(5, ge=1)
 
     # ── Risk settings ────────────────────────────────────────────────────────
     MAX_DAILY_LOSS_PCT: float = Field(0.05, ge=0.0)
@@ -259,6 +258,11 @@ class AppConfig(BaseSettings):
             "USOIL": 0.05,
         }
         return defaults.get(canonical)
+
+    @property
+    def MAX_POSITIONS(self) -> int:
+        """Alias rétrocompatible vers la source de vérité unique MAX_CONCURRENT_TRADES."""
+        return self.MAX_CONCURRENT_TRADES
 
     @property
     def is_real_broker_configured(self) -> bool:
