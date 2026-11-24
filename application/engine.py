@@ -1147,7 +1147,8 @@ class Engine:
                             volume=float(d.volume),
                             profit=float(d.profit),
                             reason=close_reason,
-                            close_price=close_price
+                            close_price=close_price,
+                            account_label=self._format_account_label(),
                         )
                     except Exception as alert_err:
                         logging.error(f"[Engine] Erreur notification deal #{getattr(d, 'ticket', '?')}: {alert_err}")
@@ -1327,6 +1328,31 @@ class Engine:
                     logging.info(f"[Engine] 🛡️ Trailing Stop Elastique ({p.type.name}) ajusté pour {p.symbol} (Ticket {p.ticket}): {p.sl:.5f} -> {new_sl:.5f}")
                     self.connector.modify_position(p.ticket, p.symbol, new_sl)
                     p.sl = new_sl  # Maj de l'état local
+
+    def _format_account_label(self) -> Optional[str]:
+        """Retourne un libellé lisible du compte et du connecteur actif (sans secret)."""
+        try:
+            acc = getattr(self.state_manager, "account", None) if hasattr(self, "state_manager") else None
+            login = getattr(acc, "login", None)
+            server = getattr(acc, "server", None)
+            active = getattr(self.connector, "_active_broker", self.connector)
+            cls_name = type(active).__name__ if active is not None else ""
+            if "MetaApi" in cls_name:
+                broker_tag = "MetaApi"
+            elif "MT5" in cls_name:
+                broker_tag = "MT5"
+            else:
+                broker_tag = cls_name or "Broker"
+
+            if login and server:
+                return f"{login} ({server}) · {broker_tag}"
+            if login:
+                return f"{login} · {broker_tag}"
+            if server:
+                return f"{server} · {broker_tag}"
+            return broker_tag
+        except Exception:
+            return None
 
     def _get_pip_value(self, symbol: str, info=None, pip_size: Optional[float] = None) -> float:
         """
@@ -1597,7 +1623,8 @@ class Engine:
                                 sl=float(payload.get('sl_price', 0.0)),
                                 tp=float(payload.get('tp_price', 0.0)),
                                 ticket=int(result.get('ticket', 0)),
-                                ml_confidence=float(ml_conf) if ml_conf is not None else None
+                                ml_confidence=float(ml_conf) if ml_conf is not None else None,
+                                account_label=self._format_account_label(),
                             )
                         except Exception as alert_err:
                             logging.error(f"[Engine] Erreur dispatch trade opened: {alert_err}")
