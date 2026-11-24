@@ -269,7 +269,10 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             return
     elif header_api_key is not None:
         if not secrets.compare_digest(header_api_key, valid_key):
-            await websocket.close(code=1008, reason="Invalid API Key")
+            try:
+                await websocket.close(code=1008, reason="Invalid API Key")
+            except Exception:
+                pass
             return
         await _ws_manager.connect(websocket)
     elif raw_ws_proto is not None:
@@ -287,7 +290,10 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             elif chosen_subprotocol is None:
                 chosen_subprotocol = tok
         if not matched:
-            await websocket.close(code=1008, reason="Invalid API Key")
+            try:
+                await websocket.close(code=1008, reason="Invalid API Key")
+            except Exception:
+                pass
             return
         await websocket.accept(subprotocol=chosen_subprotocol)
         if websocket not in _ws_manager.active_connections:
@@ -299,7 +305,10 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             "utilisez le header X-API-Key, Sec-WebSocket-Protocol ou le premier message JSON auth."
         )
         if not secrets.compare_digest(api_key, valid_key):
-            await websocket.close(code=1008, reason="Invalid API Key")
+            try:
+                await websocket.close(code=1008, reason="Invalid API Key")
+            except Exception:
+                pass
             return
         await _ws_manager.connect(websocket)
     else:
@@ -314,7 +323,10 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             provided_key = None
 
         if not provided_key or not secrets.compare_digest(provided_key, valid_key):
-            await websocket.close(code=1008, reason="Invalid API Key")
+            try:
+                await websocket.close(code=1008, reason="Invalid API Key")
+            except Exception:
+                pass
             return
 
         if websocket not in _ws_manager.active_connections:

@@ -98,14 +98,24 @@ class PreTradeValidator:
             execution_metrics.record_pretrade_rejection("HIGH_SPREAD")
             return False
 
-        # 4. Confiance ML
+        # 4. Confiance ML (priorité à signal.metadata['ml_confidence'] issu de MLPredictor)
         ml_threshold = Config.get_symbol_ml_confidence(signal.symbol)
-        logging.debug(
-            f"[Validator] [{signal.symbol}] Confiance ML : score={signal.confidence:.1%} | "
-            f"seuil={ml_threshold:.1%} — {'✅ ACCEPTÉ' if signal.confidence >= ml_threshold else '❌ REJETÉ'}"
+        raw_ml_conf = (
+            signal.metadata.get("ml_confidence")
+            if isinstance(getattr(signal, "metadata", None), dict)
+            else None
         )
-        if signal.confidence < ml_threshold:
-            logging.warning(f"[Validator] 🚫 Rejet: Confiance ML insuffisante ({signal.confidence:.2f} < {ml_threshold:.2f})")
+        effective_ml_conf = (
+            float(raw_ml_conf) if raw_ml_conf is not None else float(signal.confidence)
+        )
+        logging.debug(
+            f"[Validator] [{signal.symbol}] Confiance ML : score={effective_ml_conf:.1%} | "
+            f"seuil={ml_threshold:.1%} — {'✅ ACCEPTÉ' if effective_ml_conf >= ml_threshold else '❌ REJETÉ'}"
+        )
+        if effective_ml_conf < ml_threshold:
+            logging.warning(
+                f"[Validator] 🚫 Rejet: Confiance ML insuffisante ({effective_ml_conf:.2f} < {ml_threshold:.2f})"
+            )
             execution_metrics.record_pretrade_rejection("LOW_ML_CONFIDENCE")
             return False
 
