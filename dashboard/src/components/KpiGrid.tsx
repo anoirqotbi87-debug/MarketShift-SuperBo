@@ -40,7 +40,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
   const unrealized = snapshot.positions.reduce((acc, p) => acc + p.pnl, 0);
   const dailyColor = dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400";
 
-  const winRate = (kelly.winRate ?? 0) * 100;
+  const winRate = ((kpi?.win_rate ?? kelly.winRate ?? 0) * 100);
   const profitFactor = kpi?.profit_factor ?? 0;
 
   const cards = [
@@ -76,7 +76,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
     {
       label: "Win Rate",
       value: `${winRate.toFixed(1)}%`,
-      sub: `${kelly.tradeCount ?? 0} trades analysés`,
+      sub: `${kpi?.total_trades ?? kelly.tradeCount ?? 0} trades analysés`,
       icon: <Percent className="h-4 w-4 text-violet-400" />,
       accent: "text-zinc-100",
     },
