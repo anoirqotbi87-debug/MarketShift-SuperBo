@@ -2741,36 +2741,89 @@ def get_benchmark_curve(timeframe: str = "1M", asset: str = "BASKET_TOP5", api_k
         logging.error(f"[API] Erreur /benchmark-curve: {e}")
         return []
 
+def _resolve_broker_symbol(connector, symbol: str) -> str:
+    """Résout l'alias broker (ex: EURUSD -> EURUSDm, SILVER -> XAGUSDm) via _active_broker ou connector."""
+    active = getattr(connector, "_active_broker", connector)
+    if hasattr(active, "resolve_symbol"):
+        try:
+            r = active.resolve_symbol(symbol)
+            if r:
+                return r
+        except Exception:
+            pass
+    return symbol
+
+
 @app.get("/market-overview")
 def get_market_overview(api_key: str = Depends(verify_api_key)):
     if not _engine or not _engine.connector:
         return []
     try:
-        import MetaTrader5 as mt5
-        active_symbols = getattr(_engine, 'symbols', ["EURUSD", "GBPUSD", "USDJPY"])[:5]
+        connector = _engine.connector
+        active_symbols = list(getattr(_engine, "symbols", ["EURUSD", "GBPUSD", "USDJPY"]))[:6]
         if not active_symbols:
             active_symbols = ["EURUSD", "GBPUSD", "USDJPY"]
-            
+
+        try:
+            import MetaTrader5 as mt5
+        except ImportError:
+            mt5 = None
+
         results = []
         for symbol in active_symbols:
-            info = mt5.symbol_info(symbol)
-            if not info: continue
-            
-            rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_H1, 0, 24)
-            if rates is None or len(rates) == 0: continue
-            
-            close_prices = [r[4] for r in rates] # index 4 is close
+            resolved = _resolve_broker_symbol(connector, symbol)
+            close_prices = []
+            high_24h = 0.0
+            low_24h = 0.0
+            spread_pips = 0
+            digits = 5
+
+            if mt5 is not None:
+                info = mt5.symbol_info(resolved)
+                if info is None and resolved != symbol:
+                    info = mt5.symbol_info(symbol)
+                    if info is not None:
+                        resolved = symbol
+                if info is not None:
+                    rates = mt5.copy_rates_from_pos(resolved, mt5.TIMEFRAME_H1, 0, 24)
+                    if rates is not None and len(rates) > 0:
+                        close_prices = [float(r[4]) for r in rates]
+                        high_24h = float(max(r[2] for r in rates))
+                        low_24h = float(min(r[3] for r in rates))
+                        spread_pips = int(getattr(info, "spread", 0) or 0)
+                        digits = int(getattr(info, "digits", 5) or 5)
+
+            # Fallback portable (ex: MetaApi Cloud ou connecteur fournissant get_historical_data)
+            if not close_prices and hasattr(connector, "get_historical_data"):
+                df = connector.get_historical_data(symbol, 16385, 24)
+                if df is not None and len(df) > 0:
+                    cols = {c.lower(): c for c in df.columns}
+                    close_col = cols.get("close")
+                    high_col = cols.get("high", close_col)
+                    low_col = cols.get("low", close_col)
+                    if close_col:
+                        close_prices = [float(v) for v in df[close_col].tolist()]
+                        high_24h = float(df[high_col].max())
+                        low_24h = float(df[low_col].min())
+                        if hasattr(connector, "get_symbol_info"):
+                            sinfo = connector.get_symbol_info(symbol)
+                            if isinstance(sinfo, dict):
+                                spread_pips = int(sinfo.get("spread", 0) or 0)
+                                digits = int(sinfo.get("digits", 5) or 5)
+                            elif sinfo is not None:
+                                spread_pips = int(getattr(sinfo, "spread", 0) or 0)
+                                digits = int(getattr(sinfo, "digits", 5) or 5)
+
+            if not close_prices:
+                continue
+
             current_price = close_prices[-1]
             price_24h_ago = close_prices[0]
-            
             change_usd = current_price - price_24h_ago
-            change_pct = (change_usd / price_24h_ago) * 100 if price_24h_ago > 0 else 0
-            
-            high_24h = max(r[2] for r in rates) # index 2 is high
-            low_24h = min(r[3] for r in rates) # index 3 is low
-            
-            history_24h = [{"time": f"-{24-i}h", "price": p} for i, p in enumerate(close_prices)]
-            
+            change_pct = (change_usd / price_24h_ago) * 100 if price_24h_ago > 0 else 0.0
+            n_bars = len(close_prices)
+            history_24h = [{"time": f"-{n_bars - i}h", "price": p} for i, p in enumerate(close_prices)]
+
             sym_u = symbol.upper()
             if any(c in sym_u for c in ["BTC", "ETH", "SOL"]):
                 category = "Crypto"
@@ -2783,6 +2836,7 @@ def get_market_overview(api_key: str = Depends(verify_api_key)):
 
             results.append({
                 "symbol": symbol,
+                "resolvedSymbol": resolved,
                 "name": symbol,
                 "category": category,
                 "price": current_price,
@@ -2793,11 +2847,11 @@ def get_market_overview(api_key: str = Depends(verify_api_key)):
                 "change24hPct": round(change_pct, 2),
                 "high24h": high_24h,
                 "low24h": low_24h,
-                "spreadPips": info.spread,
-                "digits": info.digits,
-                "history1h": history_24h[-6:], # Last 6 hours approx
+                "spreadPips": spread_pips,
+                "digits": digits,
+                "history1h": history_24h[-6:],
                 "history24h": history_24h,
-                "history7d": history_24h, # Mock 7d with 24h to save MT5 calls
+                "history7d": history_24h,
             })
         return results
     except Exception as e:

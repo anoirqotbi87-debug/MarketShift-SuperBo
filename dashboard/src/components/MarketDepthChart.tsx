@@ -16,7 +16,7 @@ interface MarketDepthChartProps {
   height?: number;
 }
 
-/** Carnet d'ordres (DOM) — bid/ask par niveaux, backend /market-depth. */
+/** Carnet d'ordres (DOM) / Bid-Ask réel — backend /market-depth. */
 export default function MarketDepthChart({ symbol = "EURUSD", height = 320 }: MarketDepthChartProps) {
   const [sym, setSym] = useState(symbol);
   const [data, setData] = useState<MarketDepthData | null>(null);
@@ -32,7 +32,6 @@ export default function MarketDepthChart({ symbol = "EURUSD", height = 320 }: Ma
         if (res) {
           setData(res);
         } else {
-          // Backend indisponible : aucun carnet — état vide propre.
           setData(null);
         }
         setLoading(false);
@@ -50,14 +49,26 @@ export default function MarketDepthChart({ symbol = "EURUSD", height = 320 }: Ma
   if (loading && !data) {
     return (
       <div className="grid h-[320px] place-items-center text-xs text-zinc-500">
-        Chargement du carnet d'ordres…
+        Chargement du carnet d&apos;ordres…
       </div>
     );
   }
 
+  const bids = data?.bids ?? [];
+  const asks = data?.asks ?? [];
   const maxVol = data
-    ? Math.max(1, ...data.bids.map((b) => b.totalVolume), ...data.asks.map((a) => a.totalVolume))
+    ? Math.max(1, ...bids.map((b) => b.totalVolume), ...asks.map((a) => a.totalVolume))
     : 1;
+
+  const bestBid = bids.length > 0 ? bids[0].price : data?.bid;
+  const bestAsk = asks.length > 0 ? asks[0].price : data?.ask;
+  const spread =
+    typeof data?.spread === "number"
+      ? data.spread
+      : typeof bestBid === "number" && typeof bestAsk === "number"
+        ? Math.max(0, bestAsk - bestBid)
+        : undefined;
+  const decimals = (data?.midPrice ?? 0) >= 100 ? 2 : (data?.midPrice ?? 0) >= 10 ? 3 : 5;
 
   return (
     <div className="card p-4">
@@ -65,8 +76,13 @@ export default function MarketDepthChart({ symbol = "EURUSD", height = 320 }: Ma
         <div className="flex items-center gap-2">
           <BookOpen className="h-4 w-4 text-cyan-400" />
           <h3 className="text-xs font-semibold uppercase tracking-widest text-zinc-300">
-            Market Depth (Carnet d'Ordres)
+            Market Depth (Carnet d&apos;Ordres)
           </h3>
+          {data?.resolvedSymbol && data.resolvedSymbol !== sym && (
+            <span className="rounded bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              {data.resolvedSymbol}
+            </span>
+          )}
         </div>
         <select
           value={sym}
@@ -82,27 +98,62 @@ export default function MarketDepthChart({ symbol = "EURUSD", height = 320 }: Ma
       </div>
 
       {!data ? (
-        <p className="text-xs text-zinc-500">Aucune donnée de marché.</p>
+        <p className="text-xs text-zinc-500">Aucune donnée de marché disponible.</p>
       ) : (
-        <div className="space-y-2" style={{ minHeight: height }}>
-          {/* Asks (inversées) */}
-          {[...data.asks]
+        <div className="space-y-2" style={{ minHeight: bids.length || asks.length ? height : undefined }}>
+          {[...asks]
             .reverse()
             .map((ask) => (
-              <DepthRow key={`a-${ask.price}`} level={ask} side="ask" maxVol={maxVol} />
+              <DepthRow key={`a-${ask.price}`} level={ask} side="ask" maxVol={maxVol} decimals={decimals} />
             ))}
 
-          <div className="mt-1 flex items-center justify-between rounded-md border border-zinc-800 bg-zinc-900/80 px-3 py-1.5">
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-900/80 px-3 py-2">
             <span className="font-mono text-[10px] uppercase text-zinc-500">Mid</span>
-            <span className="font-mono text-sm font-bold text-cyan-300">{(data.midPrice ?? 0).toFixed(5)}</span>
-            <span className="font-mono text-[10px] text-zinc-500">
-              {data.bids.length > 0 ? (data.bids[0].price ?? 0).toFixed(5) : "—"} /{" "}
-              {data.asks.length > 0 ? (data.asks[0].price ?? 0).toFixed(5) : "—"}
+            <span className="font-mono text-sm font-bold text-cyan-300">
+              {(data.midPrice ?? 0).toFixed(decimals)}
+            </span>
+            <span className="font-mono text-[11px] text-zinc-300">
+              <span className="text-emerald-400">
+                {typeof bestBid === "number" ? bestBid.toFixed(decimals) : "—"}
+              </span>
+              {" / "}
+              <span className="text-rose-400">
+                {typeof bestAsk === "number" ? bestAsk.toFixed(decimals) : "—"}
+              </span>
             </span>
           </div>
 
-          {data.bids.map((bid) => (
-            <DepthRow key={`b-${bid.price}`} level={bid} side="bid" maxVol={maxVol} />
+          {bids.length === 0 && asks.length === 0 && (
+            <div className="grid grid-cols-3 gap-2 pt-1 font-mono text-xs">
+              <div className="rounded-md border border-emerald-500/20 bg-emerald-500/5 px-3 py-2">
+                <div className="text-[10px] uppercase text-zinc-500">Bid</div>
+                <div className="font-semibold text-emerald-300">
+                  {typeof bestBid === "number" ? bestBid.toFixed(decimals) : "—"}
+                </div>
+              </div>
+              <div className="rounded-md border border-rose-500/20 bg-rose-500/5 px-3 py-2">
+                <div className="text-[10px] uppercase text-zinc-500">Ask</div>
+                <div className="font-semibold text-rose-300">
+                  {typeof bestAsk === "number" ? bestAsk.toFixed(decimals) : "—"}
+                </div>
+              </div>
+              <div className="rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-2">
+                <div className="text-[10px] uppercase text-zinc-500">Spread</div>
+                <div className="font-semibold text-zinc-200">
+                  {typeof spread === "number" ? spread.toFixed(decimals) : "—"}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {bids.length === 0 && asks.length === 0 && (
+            <p className="pt-1 text-[11px] text-zinc-500">
+              Cotations Bid/Ask temps réel MT5 (la profondeur DOM multi-niveaux n&apos;est pas exposée par le broker).
+            </p>
+          )}
+
+          {bids.map((bid) => (
+            <DepthRow key={`b-${bid.price}`} level={bid} side="bid" maxVol={maxVol} decimals={decimals} />
           ))}
         </div>
       )}
@@ -114,17 +165,18 @@ function DepthRow({
   level,
   side,
   maxVol,
+  decimals,
 }: {
   level: MarketDepthData["bids"][number];
   side: "bid" | "ask";
   maxVol: number;
+  decimals: number;
 }) {
   const pct = Math.min(100, ((level.totalVolume ?? 0) / Math.max(1, maxVol)) * 100);
   const isBid = side === "bid";
 
   return (
     <div className="relative overflow-hidden rounded-md border border-zinc-800/60 px-3 py-1.5 font-mono text-[11px]">
-      {/* barre de volume */}
       <div
         className={`absolute inset-y-0 left-0 opacity-25 ${isBid ? "bg-emerald-500" : "bg-rose-500"}`}
         style={{ width: `${pct}%` }}
@@ -133,7 +185,7 @@ function DepthRow({
         <div className="flex items-center gap-2">
           <span className={`h-1.5 w-1.5 rounded-full ${isBid ? "bg-emerald-400" : "bg-rose-400"}`} />
           <span className={isBid ? "text-emerald-300" : "text-rose-300"}>
-            {(level.price ?? 0).toFixed(5)}
+            {(level.price ?? 0).toFixed(decimals)}
           </span>
         </div>
         <div className="flex items-center gap-3 text-zinc-500">
@@ -145,4 +197,3 @@ function DepthRow({
     </div>
   );
 }
-
