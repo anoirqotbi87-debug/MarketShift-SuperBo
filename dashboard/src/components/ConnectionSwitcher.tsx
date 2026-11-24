@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Globe, Wifi, WifiOff } from "lucide-react";
-import { DEFAULT_PROFILES, getConnection, setConnection, getApiKey, setApiKey } from "@/lib/api";
+import { DEFAULT_PROFILES, getConnection, setConnection, getApiKey, setApiKey, notifyAuthError } from "@/lib/api";
 import type { ConnectionProfile } from "@/types/trading";
 
 interface ConnectionSwitcherProps {
@@ -15,7 +15,7 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
   const [open, setOpen] = useState(false);
   const [tunnelUrl, setTunnelUrl] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
     const conn = getConnection();
@@ -29,9 +29,12 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
   const applyProfile = (p: ConnectionProfile) => {
     setConnection(p);
     setProfile(p);
-    setOpen(false);
-    setMsg(`Connexion basculée vers ${p.apiUrl}`);
-    setTimeout(() => setMsg(null), 3000);
+    notifyAuthError(null);
+    setMsg({ text: `Connexion basculée vers ${p.apiUrl}` });
+    setTimeout(() => {
+      setMsg(null);
+      setOpen(false);
+    }, 900);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("marketshift:connection-changed"));
     }
@@ -108,12 +111,16 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
                   onClick={() => {
                     const cleaned = tunnelUrl.trim().replace(/\/$/, "");
                     if (!/^https?:\/\//.test(cleaned)) {
-                      setMsg("URL invalide (doit commencer par http(s)).");
+                      setMsg({ text: "URL invalide (doit commencer par http(s)).", isError: true });
                       return;
                     }
                     if (cleaned.includes("vercel.app")) {
-                      setMsg("Colle l'URL du tunnel (trycloudflare.com), pas l'URL Vercel.");
+                      setMsg({ text: "Colle l'URL du tunnel (trycloudflare.com), pas l'URL Vercel.", isError: true });
                       return;
+                    }
+                    const trimmedKey = apiKeyInput.trim();
+                    if (trimmedKey !== getApiKey()) {
+                      setApiKey(trimmedKey);
                     }
                     const wsUrl = cleaned.replace(/^http/, "ws").replace(/\/+$/, "");
                     applyProfile({
@@ -148,8 +155,12 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
                   onClick={() => {
                     const trimmed = apiKeyInput.trim();
                     setApiKey(trimmed);
-                    setMsg("Clé API enregistrée localement.");
+                    notifyAuthError(null);
+                    setMsg({ text: "Clé API enregistrée — reconnexion en cours." });
                     setTimeout(() => setMsg(null), 3000);
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(new Event("marketshift:connection-changed"));
+                    }
                     setTimeout(onReconnect, 150);
                   }}
                   className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
@@ -162,7 +173,11 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
               </p>
             </div>
 
-            {msg && <p className="mt-2 text-center text-[11px] text-emerald-400">{msg}</p>}
+            {msg && (
+              <p className={`mt-2 text-center text-[11px] ${msg.isError ? "text-rose-400" : "text-emerald-400"}`}>
+                {msg.text}
+              </p>
+            )}
           </div>
         </>
       )}
