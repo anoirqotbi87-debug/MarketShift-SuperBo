@@ -390,12 +390,16 @@ export async function applyOptimalSettings(
 export async function runBacktest(params: {
   symbol: string;
   initialCapital: number;
-  file: File;
+  file?: File | null;
+  timeframe?: string;
+  numBars?: number;
 }): Promise<BacktestReport | null> {
   const form = new FormData();
   form.append("symbol", params.symbol);
   form.append("initial_capital", String(params.initialCapital));
-  form.append("file", params.file);
+  if (params.timeframe) form.append("timeframe", params.timeframe);
+  if (params.numBars) form.append("num_bars", String(params.numBars));
+  if (params.file) form.append("file", params.file);
 
   try {
     const key = getApiKey();
@@ -504,9 +508,74 @@ export async function retrainMlModel(): Promise<{ status?: string; error?: strin
   }
 }
 
-/** Récupère l'historique MT5 /export-history (ouvre un téléchargement). */
+/** Récupère l'historique MT5 /export-history (URL brute). */
 export function exportHistoryUrl(symbol: string, timeframe = "M15", numBars = 50000): string {
   return `${currentApiUrl}/export-history?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}&num_bars=${numBars}`;
+}
+
+/**
+ * Extrait et télécharge le CSV historique MT5 via fetch authentifié (X-API-Key).
+ * Retourne aussi un objet File prêt à être injecté directement dans Backtest Studio.
+ */
+export async function downloadHistoryCsv(params: {
+  symbol: string;
+  timeframe?: string;
+  numBars?: number;
+  triggerDownload?: boolean;
+}): Promise<{ ok: boolean; file?: File; filename?: string; error?: string }> {
+  const timeframe = params.timeframe ?? "M15";
+  const numBars = params.numBars ?? 5000;
+  const controller = new AbortController();
+  const timer =
+    typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 30000) : null;
+  try {
+    const key = getApiKey();
+    const url = exportHistoryUrl(params.symbol, timeframe, numBars);
+    const res = await fetch(url, {
+      method: "GET",
+      signal: controller.signal,
+      headers: key ? { "X-API-Key": key } : {},
+    });
+    if (res.status === 401 || res.status === 403) {
+      setAuthErrorStatus(res.status);
+      return { ok: false, error: `Accès refusé (HTTP ${res.status}) — vérifiez votre clé X-API-Key.` };
+    }
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const j = await res.json();
+        detail = j?.detail || j?.error || detail;
+      } catch {
+        // ignore
+      }
+      return { ok: false, error: detail };
+    }
+    setAuthErrorStatus(null);
+    const blob = await res.blob();
+    const dispo = res.headers.get("Content-Disposition") || "";
+    const match = dispo.match(/filename=([^;]+)/i);
+    const filename = match
+      ? match[1].replace(/["']/g, "").trim()
+      : `${params.symbol}_${timeframe}_historical_data.csv`;
+
+    if (params.triggerDownload !== false && typeof window !== "undefined") {
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objUrl);
+    }
+
+    const file = new File([blob], filename, { type: "text/csv" });
+    return { ok: true, file, filename };
+  } catch {
+    return { ok: false, error: "Backend injoignable ou timeout lors de l'extraction MT5." };
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
