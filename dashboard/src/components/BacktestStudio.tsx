@@ -124,17 +124,50 @@ export default function BacktestStudio() {
     setMode("idle");
 
     const numBars = estimateBars(period, timeframe);
-    const res = await runBacktest({ symbol, initialCapital: capital, file, timeframe, numBars });
+    const res: any = await runBacktest({ symbol, initialCapital: capital, file, timeframe, numBars });
     if (res && !res.error) {
-      setReport(res);
+      const totalTrades = Number(res.total_trades ?? res.totalTrades ?? 0);
+      const rawWr = Number(res.win_rate ?? res.winRate ?? 0);
+      const winRate = rawWr > 1 ? rawWr / 100 : rawWr;
+      const rawDd = Number(res.max_drawdown ?? res.maxDrawdownPct ?? 0);
+      const maxDrawdown = rawDd > 1 ? rawDd / 100 : rawDd;
+      const netProfit = Number(res.net_profit ?? res.netProfit ?? 0);
+      const profitFactor = Number(res.profit_factor ?? res.profitFactor ?? 0);
+      const sharpeRatio = Number(res.sharpe_ratio ?? res.sharpeRatio ?? 0);
+      const initBal = Number(res.initial_balance ?? res.initialCapital ?? capital);
+      const finalBal = Number(res.final_balance ?? res.finalCapital ?? initBal + netProfit);
+      const avgTrade =
+        res.avg_trade != null
+          ? Number(res.avg_trade)
+          : totalTrades > 0
+            ? Math.round((netProfit / totalTrades) * 100) / 100
+            : 0;
+      const maxLossStreak = Number(res.max_loss_streak ?? res.maxConsecutiveLosses ?? 0);
+
+      setReport({
+        ...res,
+        total_trades: totalTrades,
+        win_rate: winRate,
+        profit_factor: profitFactor,
+        max_drawdown: maxDrawdown,
+        sharpe_ratio: sharpeRatio,
+        net_profit: netProfit,
+        initial_balance: initBal,
+        final_balance: finalBal,
+        avg_trade: avgTrade,
+        max_loss_streak: maxLossStreak,
+      });
       setMode(file ? "backend_csv" : "backend_mt5");
-      const eq = Array.isArray(res.equity_curve)
-        ? res.equity_curve.map((p, i) => ({
-            time: typeof p.time === "string" ? p.time : String(i),
-            equity: Number(p.equity),
-            label: "Stratégie",
-          }))
-        : [];
+      const rawCurve = Array.isArray(res.equity_curve)
+        ? res.equity_curve
+        : Array.isArray(res.equityCurve)
+          ? res.equityCurve
+          : [];
+      const eq = rawCurve.map((pt: any, i: number) => ({
+        time: String(pt.time ?? pt.date ?? `Bar ${i}`),
+        equity: Number(pt.equity ?? initBal),
+        label: "Stratégie",
+      }));
       setCurve(eq);
       setRunning(false);
       return;
