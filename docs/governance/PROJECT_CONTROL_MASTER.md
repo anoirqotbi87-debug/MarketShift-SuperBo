@@ -32,6 +32,7 @@ Branche de référence : `master`
 | C2 | Warm-up du `DedicatedInferencePool` au démarrage + `Config.ML_INFERENCE_TIMEOUT_SECONDS` | PR #58 (`8692bb7`) | TERMINÉ |
 | C1 | Verrou de corrélation multi-groupes (`PreTradeValidator`) + plafonds de lots par symbole (`Config` / `PositionSizer`) | PR #59 | TERMINÉ |
 | C3 | Télémétrie d'exécution enrichie (`p95`, slippage signé, ventilation par symbole, alerte `SLIPPAGE_ALERT_PIPS`) | PR #60 | TERMINÉ |
+| C4 | Validation Walk-Forward purgée (`purged_walk_forward_indices`, `TimeSeriesSplit(gap=...)`, `balanced_accuracy`, `f1_score`) | PR #61 | TERMINÉ |
 
 ## 3. RISK_REGISTER (Risques résiduels suivis)
 
