@@ -6,6 +6,7 @@ from core.interfaces import Signal, OrderType, AccountInfo
 from infrastructure.config import Config
 from strategies.base import StrategyBase
 from strategies.smc_ict import SMCStrategy
+from strategies.aggregator import SignalAggregator
 from application.position_sizer import PositionSizer
 from ml.trainer import MLTrainer
 from ml.predictor import MLPredictor
@@ -23,6 +24,7 @@ class BacktestOrder:
         self.close_time = None
         self.close_price = None
         self.profit = 0.0
+        self.commission = 0.0
         self.is_open = True
 
 class Backtester:
@@ -42,6 +44,10 @@ class Backtester:
         initial_balance: float = 10000.0,
         pip_value: float = 10.0,
         pip_values: Optional[Dict[str, float]] = None,
+        spread_pips: float = 0.0,
+        slippage_pips: float = 1.0,
+        commission_per_lot: float = 0.0,
+        strategies: Optional[List[StrategyBase]] = None,
     ):
         self.initial_balance = initial_balance
         self.balance = initial_balance
@@ -49,7 +55,12 @@ class Backtester:
         self.pip_values: Dict[str, float] = {
             k.upper(): float(v) for k, v in (pip_values or {}).items()
         }
-        
+        self.spread_pips = max(0.0, float(spread_pips))
+        self.slippage_pips = max(0.0, float(slippage_pips))
+        self.commission_per_lot = max(0.0, float(commission_per_lot))
+
+        self._strategies = list(strategies) if strategies else None
+        self.aggregator = SignalAggregator(self._strategies) if self._strategies else None
         self.strategy = SMCStrategy()
         self.trainer = MLTrainer()
         self.predictor = MLPredictor(self.trainer)
@@ -152,6 +163,9 @@ class Backtester:
                     else:
                         profit = -profit # perte
                         
+                    commission_cost = self.commission_per_lot * order.volume
+                    profit -= commission_cost
+                    order.commission = commission_cost
                     order.profit = profit
                     self.balance += profit
                     self.closed_trades.append({'pnl': profit})
@@ -160,8 +174,13 @@ class Backtester:
             # --- 2. Recherche de nouveaux signaux si aucun trade ouvert ---
             open_orders = [o for o in self.orders if o.is_open]
             if len(open_orders) == 0:
-                self.strategy.update_data(history_window)
-                signal = self.strategy.analyze(symbol)
+                if self.aggregator is not None and self._strategies is not None:
+                    for strat in self._strategies:
+                        strat.update_data(history_window)
+                    signal = self.aggregator.aggregate(symbol)
+                else:
+                    self.strategy.update_data(history_window)
+                    signal = self.strategy.analyze(symbol)
                 
                 if signal:
                     # Filtre ML
@@ -177,9 +196,10 @@ class Backtester:
                             next_bar = test_df.iloc[i + 1]
                             open_price = next_bar['open']
                             
-                            # Slippage basique (1 pip dans l'unité réelle de l'actif)
-                            slippage = pip_size if signal.direction == OrderType.BUY else -pip_size
-                            open_price += slippage
+                            # Coût d'exécution réaliste : spread + slippage paramétrables
+                            total_cost_pips = self.spread_pips + self.slippage_pips
+                            cost_offset = total_cost_pips * pip_size
+                            open_price += cost_offset if signal.direction == OrderType.BUY else -cost_offset
                             
                             sl_price = open_price - (filtered_signal.sl_pips * pip_size) if signal.direction == OrderType.BUY else open_price + (filtered_signal.sl_pips * pip_size)
                             tp_price = open_price + (filtered_signal.tp_pips * pip_size) if signal.direction == OrderType.BUY else open_price - (filtered_signal.tp_pips * pip_size)
@@ -209,6 +229,9 @@ class Backtester:
                     pass
                 else:
                     profit = -profit
+                commission_cost = self.commission_per_lot * order.volume
+                profit -= commission_cost
+                order.commission = commission_cost
                 order.profit = profit
                 self.balance += profit
                 self.closed_trades.append({'pnl': profit})
@@ -291,7 +314,11 @@ class Backtester:
 
         return {
             "symbol": symbol,
-            "strategyName": "SMC + XGBoost WFO",
+            "strategyName": "SignalAggregator + XGBoost WFO" if self.aggregator is not None else "SMC + XGBoost WFO",
+            "totalCommission": round(sum(o.commission for o in self.orders), 2),
+            "spreadPips": self.spread_pips,
+            "slippagePips": self.slippage_pips,
+            "commissionPerLot": self.commission_per_lot,
             "initialCapital": self.initial_balance,
             "finalCapital": round(self.balance, 2),
             "netProfit": round(net_profit, 2),
