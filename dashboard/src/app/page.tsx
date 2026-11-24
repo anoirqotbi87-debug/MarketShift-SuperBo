@@ -235,7 +235,7 @@ export default function DashboardPage() {
             {view === "ml" && <MlEngineView />}
 
             {view === "mt5" && (
-              <Mt5BridgeView snapshot={snapshot} connected={connected} pingMs={latencyMs} onReconnect={reconnect} />
+              <Mt5BridgeView snapshot={snapshot} connected={connected} pingMs={latencyMs} onReconnect={reconnect} onOpenBrokers={() => setView("brokers")} />
             )}
 
             {view === "brokers" && (
