@@ -39,6 +39,8 @@ class MT5Connector(IBrokerConnector):
         self._read_only: bool = bool(read_only)
         self.enforce_demo_only: bool = bool(enforce_demo_only)
         self._has_indeterminate_primary_order: bool = False
+        self._last_identity_check_ts: float = 0.0
+        self._identity_revalidation_interval_s: float = 60.0
 
     @property
     def read_only(self) -> bool:
@@ -54,6 +56,52 @@ class MT5Connector(IBrokerConnector):
         """Vérifie si le compte connecté est formellement certifié démo."""
         acc = self.get_account_info()
         return bool(acc and acc.is_certified_demo)
+
+    def revalidate_demo_identity(self, force: bool = False) -> bool:
+        """
+        Revalidation périodique (R-01, cycle 60s) de l'identité démo (type DEMO, login et serveur)
+        lorsque `enforce_demo_only=True`. Fail-closed : lève PermissionError en cas de dérive.
+        """
+        if not self.enforce_demo_only:
+            return True
+
+        now = time.monotonic()
+        if not force and self._last_identity_check_ts > 0.0 and (now - self._last_identity_check_ts) < self._identity_revalidation_interval_s:
+            return True
+
+        acc = self.get_account_info()
+        if acc is None:
+            self._last_identity_check_ts = 0.0
+            logging.critical("[MT5Connector] 🚨 R-01 : Impossible de lire AccountInfo pour revalider l'identité démo.")
+            raise PermissionError("Revalidation identité démo impossible : AccountInfo indisponible.")
+
+        if not getattr(acc, "is_certified_demo", False):
+            self._last_identity_check_ts = 0.0
+            logging.critical("[MT5Connector] 🚨 R-01 : Compte connecté non certifié DEMO ! Blocage immédiat.")
+            raise PermissionError("Revalidation identité démo échouée : compte non certifié DEMO.")
+
+        if self.login and int(self.login) > 0 and getattr(acc, "login", None) is not None:
+            if int(acc.login) != int(self.login):
+                self._last_identity_check_ts = 0.0
+                logging.critical(
+                    f"[MT5Connector] 🚨 R-01 : Dérive de login détectée (attendu={self.login}, actuel={acc.login})."
+                )
+                raise PermissionError(
+                    f"Revalidation identité démo échouée : login inattendu ({acc.login} != {self.login})."
+                )
+
+        if self.server and getattr(acc, "server", None):
+            if str(acc.server).strip().lower() != str(self.server).strip().lower():
+                self._last_identity_check_ts = 0.0
+                logging.critical(
+                    f"[MT5Connector] 🚨 R-01 : Dérive de serveur détectée (attendu={self.server}, actuel={acc.server})."
+                )
+                raise PermissionError(
+                    f"Revalidation identité démo échouée : serveur inattendu ({acc.server} != {self.server})."
+                )
+
+        self._last_identity_check_ts = now
+        return True
 
     def resolve_symbol(self, symbol: str) -> Optional[str]:
         """Résout dynamiquement les alias du broker (ex: Exness nomme EURUSD -> EURUSDm/c, XM nomme XAUUSD -> GOLD)."""
@@ -251,6 +299,7 @@ class MT5Connector(IBrokerConnector):
         if getattr(self, "read_only", False):
             raise PermissionError("Mode passif strict : toute émission/modification d'ordre est interdite")
         if not self.connected: return None
+        self.revalidate_demo_identity()
         real_sym = self.resolve_symbol(symbol)
         if not real_sym:
             logging.error(f"[MT5Connector] Impossible d'exécuter l'ordre: symbole {symbol} non résolu")
