@@ -1507,7 +1507,7 @@ class Engine:
                     )
                 except asyncio.TimeoutError:
                     _latency_ms = (time.perf_counter() - _t_start) * 1000.0
-                    execution_metrics.record_order_execution(_latency_ms, success=False)
+                    execution_metrics.record_order_execution(_latency_ms, success=False, symbol=payload.get('symbol'))
                     import time as _t
                     logging.warning(
                         f"[Engine] ⏱️ Timeout (4s) sur exécution ordre {payload['symbol']} — "
@@ -1533,7 +1533,30 @@ class Engine:
                     _exec_price = float(result.get('price', 0.0))
                     _req_price = float(payload.get('requested_price', _exec_price))
                     _slippage_pips = abs(_exec_price - _req_price) / _pip_size if _pip_size > 0 else 0.0
-                    execution_metrics.record_order_execution(_latency_ms, slippage_pips=_slippage_pips, success=True)
+                    _dir_name = payload['direction'].name if hasattr(payload['direction'], 'name') else str(payload['direction'])
+                    if _pip_size > 0:
+                        _signed_slippage_pips = (
+                            (_exec_price - _req_price) / _pip_size
+                            if "BUY" in _dir_name.upper()
+                            else (_req_price - _exec_price) / _pip_size
+                        )
+                    else:
+                        _signed_slippage_pips = 0.0
+                    _slip_alert_threshold = float(getattr(Config, "SLIPPAGE_ALERT_PIPS", 5.0) or 5.0)
+                    _excessive_slip = _slippage_pips > _slip_alert_threshold
+                    if _excessive_slip:
+                        logging.warning(
+                            f"[Engine] ⚠️ Slippage élevé sur {payload['symbol']}: "
+                            f"{_slippage_pips:.2f} pips (seuil={_slip_alert_threshold:.1f}p)"
+                        )
+                    execution_metrics.record_order_execution(
+                        _latency_ms,
+                        slippage_pips=_slippage_pips,
+                        success=True,
+                        symbol=payload['symbol'],
+                        signed_slippage_pips=_signed_slippage_pips,
+                        excessive_slippage=_excessive_slip,
+                    )
                     if 'ticket' in result:
                         self._known_position_tickets.add(result['ticket'])
                     logging.info(
@@ -1579,7 +1602,7 @@ class Engine:
                         except Exception as alert_err:
                             logging.error(f"[Engine] Erreur dispatch trade opened: {alert_err}")
                 else:
-                    execution_metrics.record_order_execution(_latency_ms, success=False)
+                    execution_metrics.record_order_execution(_latency_ms, success=False, symbol=payload.get('symbol'))
                         
                 self.order_queue.task_done()
                 
