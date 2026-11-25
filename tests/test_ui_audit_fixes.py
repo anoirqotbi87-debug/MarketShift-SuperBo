@@ -49,4 +49,4 @@ def test_minor_ui_polishes():
     assert "Aucun log récent" in bridge
 
     guide = (COMPONENTS / "UserGuide.tsx").read_text(encoding="utf-8")
-    assert "2. Guide des Modules (11 vues)" in guide
+    assert "2. Guide des Modules (10 vues)" in guide
