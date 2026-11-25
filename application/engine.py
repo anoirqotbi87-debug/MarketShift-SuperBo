@@ -1942,8 +1942,8 @@ class Engine:
                 # L'ordre est considéré échoué (aucun timeout réseau n'a eu lieu : exception synchrone).
                 try:
                     self.order_queue.task_done()
-                except Exception:
-                    pass
+                except Exception as task_err:
+                    logging.debug(f"[Engine] order_queue.task_done() ignoré : {task_err}")
 
     async def _reconcile_orphan_orders(self):
         """

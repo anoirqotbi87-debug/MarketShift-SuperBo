@@ -47,8 +47,10 @@ class NewsFilter:
 
     def _download_news_sync(self):
         """Téléchargement synchrone via urllib (exécuté dans un thread séparé)."""
-        req = urllib.request.Request(self.URL, headers={'User-Agent': 'Mozilla/5.0'})
-        with urllib.request.urlopen(req, timeout=10) as response:
+        if not str(self.URL).startswith("https://"):
+            raise ValueError(f"[NewsFilter] Schéma URL non autorisé : {self.URL}")
+        req = urllib.request.Request(self.URL, headers={'User-Agent': 'Mozilla/5.0'})  # noqa: S310
+        with urllib.request.urlopen(req, timeout=10) as response:  # noqa: S310
             if response.status == 200:
                 return json.loads(response.read().decode())
             return None
@@ -68,8 +70,8 @@ class NewsFilter:
                             news_time = datetime.fromisoformat(item["date"]).astimezone(timezone.utc)
                             item["parsed_date"] = news_time
                             high_impact_news.append(item)
-                        except Exception:
-                            pass
+                        except Exception as parse_err:
+                            logging.debug(f"[NewsFilter] Date de news invalide ignorée : {parse_err}")
                             
                 self.news_events = high_impact_news
                 self.last_fetch = datetime.now(timezone.utc)

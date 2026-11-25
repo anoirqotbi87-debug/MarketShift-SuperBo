@@ -284,14 +284,16 @@ class TelegramNotifier:
 
             return status_code, resp_json
         else:
+            if not str(url).startswith("https://"):
+                raise ValueError(f"[Telegram] Schéma URL non autorisé : {url}")
             req_data = json.dumps(data).encode("utf-8")
-            req = urllib.request.Request(
+            req = urllib.request.Request(  # noqa: S310
                 url,
                 data=req_data,
                 headers={"Content-Type": "application/json"}
             )
             try:
-                with urllib.request.urlopen(req, timeout=5.0) as response:
+                with urllib.request.urlopen(req, timeout=5.0) as response:  # noqa: S310
                     status_code = response.getcode()
                     resp_json = json.loads(response.read().decode("utf-8"))
                     return status_code, resp_json

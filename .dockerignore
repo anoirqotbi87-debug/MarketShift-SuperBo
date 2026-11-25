@@ -1,0 +1,38 @@
+# Fichiers et secrets sensibles (NE JAMAIS EMBARQUER DANS L'IMAGE)
+.env
+.env*
+*.db
+*.db*
+*.sqlite
+*.sqlite3
+
+# Contrôle de version & méta-dossiers
+.git/
+.gitignore
+.github/
+.agents/
+.agent/
+.vscode/
+.idea/
+.openhands/
+hooks/
+scratch/
+
+# Tests, docs, logs et artefacts locaux
+tests/
+docs/
+output/
+logs/
+data/
+*.log
+*.csv
+*.png
+
+# Environnements Python & Node
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dashboard/
+node_modules/

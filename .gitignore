@@ -55,6 +55,9 @@ scratch/
 ui/node_modules/
 ui/dist/
 ui/.vite/
+dashboard/node_modules/
+dashboard/.next/
+dashboard/out/
 
 # IDE
 .vscode/

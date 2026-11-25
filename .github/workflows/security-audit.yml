@@ -1,0 +1,82 @@
+name: Security Audit
+
+on:
+  push:
+    branches: [ "master", "main" ]
+  pull_request:
+    branches: [ "master", "main" ]
+  schedule:
+    # Exécution hebdomadaire chaque lundi à 06:00 UTC pour détecter les nouvelles CVE
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-security:
+    name: Python SAST & Dependency Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install security scanners
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff pip-audit
+
+      - name: Ruff high-severity security checks (blocking)
+        run: |
+          ruff check . --select S102,S103,S104,S106,S107,S108,S301,S307,S324,S501,S506,S602,S608 --exclude tests,.agents
+
+      - name: Ruff full security summary (advisory)
+        continue-on-error: true
+        run: |
+          echo "### Ruff Security Summary (S)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          ruff check . --select S --exclude tests,.agents --statistics || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Python dependency vulnerability audit (pip-audit)
+        continue-on-error: true
+        run: |
+          pip-audit -r requirements-linux.txt
+
+  frontend-security:
+    name: Dashboard Dependency Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: dashboard/package-lock.json
+
+      - name: Audit npm dependencies (high/critical)
+        run: |
+          npm --prefix dashboard audit --audit-level=high
+
+  secrets-scan:
+    name: Secret Detection (Gitleaks)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

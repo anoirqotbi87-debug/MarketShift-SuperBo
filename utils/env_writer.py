@@ -74,6 +74,6 @@ def atomic_update_env(updates: Dict[str, str], env_path: str = ".env") -> bool:
             if temp_path and os.path.exists(temp_path):
                 try:
                     os.remove(temp_path)
-                except Exception:
-                    pass
+                except Exception as rm_err:
+                    logging.debug(f"[EnvWriter] Suppression fichier temporaire ignorée : {rm_err}")
             raise

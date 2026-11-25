@@ -73,8 +73,8 @@ def _run_isolated_training(symbols: list, connector=None) -> dict:
         if owns_connector and hasattr(connector, "disconnect"):
             try:
                 connector.disconnect()
-            except Exception:
-                pass
+            except Exception as disc_err:
+                logging.debug(f"[ML-Worker] Déconnexion connecteur ignorée : {disc_err}")
 
     logging.info(f"[ML-Worker] Entraînement terminé (status={result.get('status')}).")
     return result

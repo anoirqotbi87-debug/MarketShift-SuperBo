@@ -147,18 +147,18 @@ class MetaApiConnector(IBrokerConnector):
         if self._connection:
             try:
                 await self._connection.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                self._logger.debug(f"[MetaApi] Fermeture connexion ignorée : {exc}")
         if self._account:
             try:
                 await self._account.undeploy()
-            except Exception:
-                pass
+            except Exception as exc:
+                self._logger.debug(f"[MetaApi] Undeploy ignoré : {exc}")
         if self._api:
             try:
                 self._api.close()
-            except Exception:
-                pass
+            except Exception as exc:
+                self._logger.debug(f"[MetaApi] Fermeture API ignorée : {exc}")
         self._logger.info("[MetaApi] Déconnecté.")
 
     # ── Informations Compte ────────────────────────────────────────────────────
@@ -300,8 +300,8 @@ class MetaApiConnector(IBrokerConnector):
                     requested_price=None,
                     filled_price=float(result.get("openPrice", 0)) if result else None,
                 )
-            except Exception:
-                pass  # Métriques non bloquantes
+            except Exception as metrics_err:
+                self._logger.debug(f"[MetaApi] Métriques non bloquantes ignorées : {metrics_err}")
 
         if result:
             exec_price = float(result.get("openPrice") or result.get("price") or 0.0)
