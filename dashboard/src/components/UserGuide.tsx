@@ -262,7 +262,7 @@ export default function UserGuide({ onNavigate }: UserGuideProps) {
               ],
             },
             {
-              id: "brokers" as DashboardView,
+              id: "mt5" as DashboardView,
               title: "6. Comptes Broker (Gestion Multi-Courtiers)",
               icon: Landmark,
               desc: "Basculez facilement entre différents comptes de trading et lancez le WebTrader.",

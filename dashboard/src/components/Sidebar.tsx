@@ -7,7 +7,6 @@ import {
   BrainCircuit,
   GaugeCircle,
   Globe,
-  Landmark,
   LineChart,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,7 +25,6 @@ export type DashboardView =
   | "analytics"
   | "ml"
   | "mt5"
-  | "brokers"
   | "logs"
   | "guide";
 
@@ -46,8 +44,7 @@ const NAV_ITEMS: Array<{ id: DashboardView; label: string; icon: typeof Activity
   { id: "grid", label: "Grid Search", icon: GaugeCircle },
   { id: "backtest", label: "Backtest Studio", icon: BarChart3 },
   { id: "ml", label: "ML Engine", icon: BrainCircuit },
-  { id: "mt5", label: "MT5 Bridge", icon: Radio },
-  { id: "brokers", label: "Comptes Broker", icon: Landmark },
+  { id: "mt5", label: "MT5 & Comptes", icon: Radio },
   { id: "config", label: "Stratégies & Risque", icon: Settings2 },
   { id: "logs", label: "Terminal Logs", icon: SquareTerminal },
   { id: "guide", label: "Mode Opératoire", icon: BookOpen },
