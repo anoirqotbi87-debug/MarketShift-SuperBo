@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useEffect, useCallback, useTransition, memo } from "react";
+import React, { useMemo, useState, useEffect, useCallback, useTransition, useRef, memo } from "react";
 import {
   AlertTriangle,
   Check,
@@ -162,6 +162,8 @@ export default function SymbolManager({ snapshot }: SymbolManagerProps) {
 
   // État optimiste local pour une réactivité instantanée à chaque clic
   const [localActive, setLocalActive] = useState<string[]>(activeSymbolsFromSnapshot);
+  const localActiveRef = useRef<string[]>(localActive);
+  localActiveRef.current = localActive;
   const [togglingSym, setTogglingSym] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<typeof CATEGORIES[number]>("Tous");
   const [searchQuery, setSearchQuery] = useState("");
@@ -189,40 +191,46 @@ export default function SymbolManager({ snapshot }: SymbolManagerProps) {
     setTimeout(() => setToastMsg(null), 3500);
   }, []);
 
-  // Basculement individuel instantané avec mise à jour optimiste
+  // Basculement individuel instantané avec mise à jour optimiste (callback stable -> pas de re-render des 21 cartes)
   const handleToggle = useCallback(async (sym: string) => {
-    const isCurrentlyActive = localActive.includes(sym);
+    const isCurrentlyActive = localActiveRef.current.includes(sym);
     const nextState = !isCurrentlyActive;
 
     // Mise à jour optimiste immédiate dans l'UI
-    setLocalActive((prev) =>
-      nextState ? (prev.includes(sym) ? prev : [...prev, sym]) : prev.filter((s) => s !== sym)
-    );
+    startTransition(() => {
+      setLocalActive((prev) =>
+        nextState ? (prev.includes(sym) ? prev : [...prev, sym]) : prev.filter((s) => s !== sym)
+      );
+    });
     setTogglingSym(sym);
 
     try {
       const res = await toggleSymbol(sym, nextState);
       if (res && res.success) {
         if (res.activeSymbols) {
-          setLocalActive(res.activeSymbols);
+          startTransition(() => setLocalActive(res.activeSymbols!));
         }
         showToast(`Symbole ${sym} ${nextState ? "activé" : "mis en pause"} avec succès`);
       } else {
         // Rollback si le serveur a refusé
-        setLocalActive((prev) =>
-          isCurrentlyActive ? (prev.includes(sym) ? prev : [...prev, sym]) : prev.filter((s) => s !== sym)
-        );
+        startTransition(() => {
+          setLocalActive((prev) =>
+            isCurrentlyActive ? (prev.includes(sym) ? prev : [...prev, sym]) : prev.filter((s) => s !== sym)
+          );
+        });
         showToast(`Échec de la modification pour ${sym}`, "error");
       }
     } catch {
-      setLocalActive((prev) =>
-        isCurrentlyActive ? (prev.includes(sym) ? prev : [...prev, sym]) : prev.filter((s) => s !== sym)
-      );
+      startTransition(() => {
+        setLocalActive((prev) =>
+          isCurrentlyActive ? (prev.includes(sym) ? prev : [...prev, sym]) : prev.filter((s) => s !== sym)
+        );
+      });
       showToast(`Erreur réseau lors de l'envoi pour ${sym}`, "error");
     } finally {
       setTogglingSym(null);
     }
-  }, [localActive, showToast]);
+  }, [showToast]);
 
   // Actions groupées (Tout Activer, Tout Désactiver, Activer par catégorie)
   const handleBatchToggle = useCallback(async (targetSymbols: string[], enable: boolean) => {
