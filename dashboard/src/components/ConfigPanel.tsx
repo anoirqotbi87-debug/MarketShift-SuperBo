@@ -483,12 +483,12 @@ export default function ConfigPanel() {
             />
             <Slider
               label="Perte journalière max (Circuit Breaker / Kill Switch)"
-              value={(settings.max_daily_loss_pct ?? 0.05) * 100}
-              min={0.5}
-              max={50}
-              step={0.5}
+              value={settings.max_daily_loss_pct ?? 0.05}
+              min={0.01}
+              max={0.50}
+              step={0.01}
               suffix="%"
-              onChange={(v) => setSettings({ ...settings, max_daily_loss_pct: Math.round(v * 10) / 1000 })}
+              onChange={(v) => setSettings({ ...settings, max_daily_loss_pct: v })}
             />
           </div>
         </section>
