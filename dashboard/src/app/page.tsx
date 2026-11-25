@@ -6,7 +6,6 @@ import { ShieldAlert, X } from "lucide-react";
 import Header from "@/components/Header";
 import KpiGrid from "@/components/KpiGrid";
 import ActivePositions from "@/components/ActivePositions";
-import EquityChart from "@/components/EquityChart";
 import TelemetryConsole from "@/components/TelemetryConsole";
 import Sidebar, { type DashboardView } from "@/components/Sidebar";
 import {
@@ -185,25 +184,12 @@ export default function DashboardPage() {
               <>
                 <KpiGrid snapshot={snapshot} equityCurve={equity1D} kpi={kpi} />
 
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-                  <div className="lg:col-span-3">
-                    <EquityChart
-                      data1D={equity1D}
-                      data1M={equity1M}
-                      benchmark={benchmark}
-                      loading={loadingChart}
-                      connected={connected}
-                    />
-                  </div>
-                  <div className="lg:col-span-2">
-                    <TelemetryConsole
-                      logs={snapshot.logs ?? []}
-                      signals={snapshot.signals ?? {}}
-                      ml={snapshot.ml ?? { trained: false, accuracy: 0, sampleCount: 0, lastTrained: "", featureImportances: [] }}
-                      executionMetrics={snapshot.executionMetrics}
-                    />
-                  </div>
-                </div>
+                <TelemetryConsole
+                  logs={snapshot.logs ?? []}
+                  signals={snapshot.signals ?? {}}
+                  ml={snapshot.ml ?? { trained: false, accuracy: 0, sampleCount: 0, lastTrained: "", featureImportances: [] }}
+                  executionMetrics={snapshot.executionMetrics}
+                />
 
                 <ActivePositions
                   positions={snapshot.positions ?? []}
@@ -229,7 +215,16 @@ export default function DashboardPage() {
               </>
             )}
 
-            {view === "analytics" && <AnalyticsView snapshot={snapshot} />}
+            {view === "analytics" && (
+              <AnalyticsView
+                snapshot={snapshot}
+                equity1D={equity1D}
+                equity1M={equity1M}
+                benchmark={benchmark}
+                loadingChart={loadingChart}
+                connected={connected}
+              />
+            )}
 
             {view === "ml" && <MlEngineView />}
 
