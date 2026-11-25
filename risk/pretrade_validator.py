@@ -53,7 +53,12 @@ class PreTradeValidator:
                 if sym_base in group_symbols:
                     for pos in open_positions:
                         pos_base = Config.canonicalize_symbol(pos.symbol)
-                        if pos_base in group_symbols and pos_base != sym_base and pos.type == sig_type:
+                        raw_pos_type = getattr(pos, "type", None)
+                        if hasattr(raw_pos_type, "name"):
+                            pos_type = 0 if raw_pos_type.name == "BUY" else 1
+                        else:
+                            pos_type = raw_pos_type
+                        if pos_base in group_symbols and pos_base != sym_base and pos_type == sig_type:
                             logging.warning(
                                 f"[Validator] 🛡️ Rejet ({group_name}): Double exposition détectée. "
                                 f"{pos.symbol} déjà ouvert, on ignore {signal.symbol}."

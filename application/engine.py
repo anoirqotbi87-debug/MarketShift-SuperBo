@@ -206,6 +206,7 @@ class Engine:
         self._pending_reconciliation: list = []
         self._known_position_tickets: set = set()
         self._ticket_strategy_map: Dict[int, tuple] = {}
+        self._cycle_queued_positions: list = []
 
         self._last_signal_candle: Dict[str, datetime.datetime] = {}
 
@@ -605,6 +606,7 @@ class Engine:
                 logging.error(f"[Engine] Erreur daily summary: {e}")
 
             # ── Exécution Parallèle (Zero Latency) ────────────────────────────
+            self._cycle_queued_positions = []
             tasks = []
             for symbol in self.symbols:
                 if self.kill_switch.is_triggered:
@@ -777,10 +779,11 @@ class Engine:
             execution_metrics.record_pretrade_rejection("PYRAMIDING_BLOCKED")
             return
 
-        # --- Limite d'Exposition Globale (configurable via MAX_CONCURRENT_TRADES, défaut 2) ---
+        # --- Limite d'Exposition Globale (inclut les ordres déjà mis en file sur ce cycle) ---
         max_concurrent = max(1, int(getattr(Config, "MAX_CONCURRENT_TRADES", 2) or 2))
+        queued_cycle = list(getattr(self, "_cycle_queued_positions", []))
         bot_positions = [p for p in self.state_manager.positions if getattr(p, 'magic', 0) != 0]
-        if len(bot_positions) >= max_concurrent:
+        if len(bot_positions) + len(queued_cycle) >= max_concurrent:
             logging.info(f"[Engine] 🛡️ Rejet: Limite d'exposition globale atteinte (Max {max_concurrent} trades simultanés).")
             execution_metrics.record_pretrade_rejection("MAX_GLOBAL_EXPOSURE")
             return
@@ -821,6 +824,14 @@ class Engine:
             max_vol = getattr(sym_info, 'volume_max', 100.0)
             vol_step = getattr(sym_info, 'volume_step', 0.01)
 
+        # Vérification anti-pyramiding & corrélation incluant les ordres déjà mis en file sur ce cycle
+        effective_positions = list(self.state_manager.positions) + list(getattr(self, "_cycle_queued_positions", []))
+        sym_canonical = Config.canonicalize_symbol(symbol)
+        if any(Config.canonicalize_symbol(getattr(p, "symbol", "")) == sym_canonical for p in getattr(self, "_cycle_queued_positions", [])):
+            logging.info(f"[Engine] 🛡️ Rejet: Position déjà en file sur ce cycle pour {symbol} ({sym_canonical}).")
+            execution_metrics.record_pretrade_rejection("PYRAMIDING_BLOCKED")
+            return
+
         # Offload SQLAlchemy queries to a background thread — timeout 10s strict
         try:
             is_valid = await asyncio.wait_for(
@@ -829,7 +840,7 @@ class Engine:
                     validated_signal,
                     self.state_manager.account,
                     current_spread_pips,
-                    self.state_manager.positions,
+                    effective_positions,
                     False,
                 ),
                 timeout=10.0
@@ -1040,6 +1051,8 @@ class Engine:
         }
         if hasattr(self.pretrade_validator, "record_order_timestamp"):
             self.pretrade_validator.record_order_timestamp()
+        from types import SimpleNamespace
+        self._cycle_queued_positions.append(SimpleNamespace(symbol=symbol, type=validated_signal.direction, magic=order_magic))
         await self.order_queue.put(payload)
         logging.info(f"[Engine] ⚡ Ordre {validated_signal.direction.name} {volume} sur {symbol} mis en queue de routage asynchrone.")
 

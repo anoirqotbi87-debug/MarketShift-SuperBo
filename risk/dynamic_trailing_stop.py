@@ -32,31 +32,30 @@ class DynamicTrailingStop:
         profit_pips = (current_price - open_price) if direction == 'BUY' else (open_price - current_price)
         
         # --- INSTITUTIONAL BREAK-EVEN ---
-        # Ne passer à Break-Even que lorsque le trade atteint 65% du chemin vers le TP (ou 2.0 ATR si pas de TP),
-        # afin de ne pas étouffer le trade lors du premier pullback sain.
+        # Ne sécuriser le trade qu'à 75% du chemin vers le TP (ou 2.5 ATR sans TP),
+        # avec un verrouillage réel (+0.5 ATR) au lieu d'un micro-gain à +0.1 ATR.
         is_breakeven_ready = False
         if tp_price > 0:
             tp_distance = abs(tp_price - open_price)
-            if profit_pips >= (tp_distance * 0.65):
+            if profit_pips >= (tp_distance * 0.75):
                 is_breakeven_ready = True
-        elif profit_pips >= (atr_value * 2.0):
+        elif profit_pips >= (atr_value * 2.5):
             is_breakeven_ready = True
             
-        # 1. Activation Threshold (Patience)
-        # On ne touche pas au Stop Loss si le trade n'a pas décollé et qu'on n'est pas prêt pour un BE.
-        if profit_pips < (atr_value * 1.5) and not is_breakeven_ready:
+        # 1. Activation Threshold (Patience — laisser les gagnants respirer au-delà de 2.2 ATR)
+        if profit_pips < (atr_value * 2.2) and not is_breakeven_ready:
             return None
             
         # 2. Détermination de la distance d'élastique
-        if profit_pips >= (atr_value * 3.5):
+        if profit_pips >= (atr_value * 4.0):
             # Le trade a explosé (Home Run), on serre pour sécuriser le gros gain
             distance = atr_value * 1.0
-        elif profit_pips >= (atr_value * 2.5):
+        elif profit_pips >= (atr_value * 3.0):
             # Le trade est bien avancé, on trail à 1.5 ATR
             distance = atr_value * 1.5
         else:
-            # Trailing standard avec la distance de base confortable pour laisser respirer
-            distance = atr_value * max(self.atr_multiplier, 1.8)
+            # Trailing standard avec marge confortable pour ne pas couper avant le TP
+            distance = atr_value * max(self.atr_multiplier, 2.0)
             
         new_stop = None
 
@@ -67,9 +66,10 @@ class DynamicTrailingStop:
             else:
                 new_stop = current_stop
                 
-            # 3. Breakeven garanti (Au prix d'ouverture + léger profit pour payer le spread/frais)
-            if is_breakeven_ready and new_stop < open_price:
-                new_stop = open_price + (atr_value * 0.1)
+            # 3. Profit lock garanti (prix d'ouverture + 0.5 ATR)
+            be_floor = open_price + (atr_value * 0.5)
+            if is_breakeven_ready and new_stop < be_floor:
+                new_stop = be_floor
                 
             # Vérification finale: a-t-on vraiment bougé le stop vers le haut ?
             if new_stop <= current_stop:
@@ -82,9 +82,10 @@ class DynamicTrailingStop:
             else:
                 new_stop = current_stop
                 
-            # 3. Breakeven garanti (Au prix d'ouverture - léger profit pour payer le spread/frais)
-            if is_breakeven_ready and new_stop > open_price:
-                new_stop = open_price - (atr_value * 0.1)
+            # 3. Profit lock garanti (prix d'ouverture - 0.5 ATR)
+            be_floor = open_price - (atr_value * 0.5)
+            if is_breakeven_ready and new_stop > be_floor:
+                new_stop = be_floor
                 
             # Vérification finale: a-t-on vraiment bougé le stop vers le bas ?
             if new_stop >= current_stop:
