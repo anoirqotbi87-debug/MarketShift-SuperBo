@@ -95,6 +95,25 @@ class CircuitBreaker:
 
         return True
 
+    def reset_daily_baseline(self) -> None:
+        """Ré-ancre la référence journalière et le HWM sur l'équité actuelle après un réarmement manuel."""
+        account = self.state_manager.account
+        if not account:
+            self.daily_start_balance = 0.0
+            self.high_water_mark = 0.0
+            self.last_reset_date = None
+            return
+
+        baseline = account.equity if getattr(account, "equity", 0.0) > 0 else account.balance
+        if baseline > 0:
+            self.daily_start_balance = float(baseline)
+            self.high_water_mark = float(baseline)
+            self.last_reset_date = datetime.date.today()
+            logging.info(
+                f"[CircuitBreaker] 🔄 Référence ré-ancrée après reset manuel : "
+                f"baseline={self.daily_start_balance:.2f}, HWM={self.high_water_mark:.2f}"
+            )
+
     def get_metrics(self) -> Dict[str, Any]:
         """Retourne les métriques courantes du Circuit Breaker."""
         account = self.state_manager.account

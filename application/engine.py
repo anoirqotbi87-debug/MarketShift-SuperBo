@@ -1740,11 +1740,13 @@ class Engine:
             self.kill_switch.activate(reason)
 
     def reset_kill_switch(self, confirm_token: Optional[str] = None):
-        """Réarme le Kill Switch sous le même verrou et libère ensuite le latch de demande."""
+        """Réarme le Kill Switch sous le même verrou, ré-ancre le Circuit Breaker et libère le latch."""
         with self._order_dispatch_lock:
             result = self.kill_switch.reset(confirm_token=confirm_token)
             if result is not False:
                 self._kill_switch_requested = False
+                if hasattr(self, "circuit_breaker") and self.circuit_breaker:
+                    self.circuit_breaker.reset_daily_baseline()
             return result
 
     def _execute_order_with_pause_gate(self, payload: Dict[str, Any]):

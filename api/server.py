@@ -125,6 +125,7 @@ class RuntimeSettings:
     trailing_stop_multiplier: float = 1.0
     ml_confidence_threshold: float  = 0.58
     max_concurrent_trades: int   = int(getattr(Config, "MAX_CONCURRENT_TRADES", 2))
+    max_daily_loss_pct: float    = float(getattr(Config, "MAX_DAILY_LOSS_PCT", 0.05))
     trading_mode: str            = getattr(Config, "TRADING_MODE", "MTF_H1_M5")
     primary_timeframe: str       = getattr(Config, "PRIMARY_TIMEFRAME", "M5")
     mtf_enabled: bool            = getattr(Config, "MTF_ENABLED", True)
@@ -2113,6 +2114,7 @@ class SettingsPayload(BaseModel):
     htf_timeframe: Optional[str] = None
     active_symbols: Optional[List[str]] = None
     max_concurrent_trades: Optional[int] = Field(default=None, ge=1, le=10)
+    max_daily_loss_pct: Optional[float] = Field(default=None, ge=0.005, le=0.50)
 
 
 class ApplySettingsPayload(BaseModel):
@@ -2274,6 +2276,14 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
         _runtime_settings.max_concurrent_trades = payload.max_concurrent_trades
         Config.MAX_CONCURRENT_TRADES = payload.max_concurrent_trades
 
+    if payload.max_daily_loss_pct is not None:
+        import os
+        _runtime_settings.max_daily_loss_pct = payload.max_daily_loss_pct
+        Config.MAX_DAILY_LOSS_PCT = payload.max_daily_loss_pct
+        os.environ["MAX_DAILY_LOSS_PCT"] = str(payload.max_daily_loss_pct)
+        if _engine and hasattr(_engine, "circuit_breaker") and _engine.circuit_breaker:
+            _engine.circuit_breaker.max_daily_loss_pct = payload.max_daily_loss_pct
+
     # Propagation vers l'Engine si actif
     if _engine:
         if (
@@ -2310,6 +2320,8 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
             env_updates["ML_CONFIDENCE_THRESHOLD"] = str(payload.ml_confidence_threshold)
         if payload.max_concurrent_trades is not None:
             env_updates["MAX_CONCURRENT_TRADES"] = str(payload.max_concurrent_trades)
+        if payload.max_daily_loss_pct is not None:
+            env_updates["MAX_DAILY_LOSS_PCT"] = str(payload.max_daily_loss_pct)
         if payload.active_symbols is not None:
             cleaned_syms = [s.strip().upper() for s in payload.active_symbols if s.strip()]
             _runtime_settings.active_symbols = cleaned_syms
@@ -2349,6 +2361,7 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
         "active_symbols":           active_syms,
         "available_symbols":         avail_syms,
         "max_concurrent_trades":     _runtime_settings.max_concurrent_trades,
+        "max_daily_loss_pct":        _runtime_settings.max_daily_loss_pct,
     }
 
 
@@ -2371,6 +2384,7 @@ def get_settings(api_key: str = Depends(verify_api_key)):
         "active_symbols":           active_syms,
         "available_symbols":         avail_syms,
         "max_concurrent_trades":     _runtime_settings.max_concurrent_trades,
+        "max_daily_loss_pct":        _runtime_settings.max_daily_loss_pct,
     }
 
 

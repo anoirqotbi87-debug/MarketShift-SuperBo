@@ -25,6 +25,7 @@ const DEFAULT_SETTINGS: RuntimeSettings = {
   trailing_stop_multiplier: 1.0,
   ml_confidence_threshold: 0.60,
   max_concurrent_trades: 2,
+  max_daily_loss_pct: 0.05,
   trading_mode: "MTF_H1_M5",
   primary_timeframe: "M5",
   mtf_enabled: true,
@@ -479,6 +480,15 @@ export default function ConfigPanel() {
               step={1}
               suffix="int"
               onChange={(v) => setSettings({ ...settings, max_concurrent_trades: Math.round(v) })}
+            />
+            <Slider
+              label="Perte journalière max (Circuit Breaker / Kill Switch)"
+              value={(settings.max_daily_loss_pct ?? 0.05) * 100}
+              min={0.5}
+              max={50}
+              step={0.5}
+              suffix="%"
+              onChange={(v) => setSettings({ ...settings, max_daily_loss_pct: Math.round(v * 10) / 1000 })}
             />
           </div>
         </section>
