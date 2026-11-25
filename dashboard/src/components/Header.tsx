@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   Activity,
   Ban,
@@ -34,7 +34,7 @@ interface HeaderProps {
   title?: string;
 }
 
-export default function Header({
+const Header = memo(function Header({
   snapshot,
   connected,
   latencyMs,
@@ -249,4 +249,6 @@ export default function Header({
       />
     </header>
   );
-}
+});
+
+export default Header;

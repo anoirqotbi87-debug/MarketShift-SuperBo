@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import type { WsSnapshot } from "@/types/trading";
 import { getConnection, getApiKey, notifyAuthError } from "@/lib/api";
 
@@ -126,11 +126,17 @@ export function useMarketShiftWS() {
         setConnected(true);
         retryRef.current = 0;
         notifyAuthError(null);
-        setSnapshot(data);
-        if (pendingLatencyAtRef.current !== null) {
-          setLatencyMs(Math.round(performance.now() - pendingLatencyAtRef.current));
-          pendingLatencyAtRef.current = null;
-        }
+        const measuredLatency =
+          pendingLatencyAtRef.current !== null
+            ? Math.round(performance.now() - pendingLatencyAtRef.current)
+            : null;
+        pendingLatencyAtRef.current = null;
+        startTransition(() => {
+          setSnapshot(data);
+          if (measuredLatency !== null) {
+            setLatencyMs(measuredLatency);
+          }
+        });
       } catch {
         // Message non-JSON : ignorer silencieusement.
       }

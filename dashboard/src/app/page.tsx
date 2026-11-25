@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { startTransition, useCallback, useEffect, useState } from "react";
 import { ShieldAlert, X } from "lucide-react";
 import Header from "@/components/Header";
 import KpiGrid from "@/components/KpiGrid";
@@ -16,7 +16,7 @@ import {
   subscribeAuthError,
 } from "@/lib/api";
 import { useMarketShiftWS } from "@/hooks/useMarketShiftWS";
-import type { EquityPoint, KpiMetrics } from "@/types/trading";
+import type { EquityPoint, KpiMetrics, WsSnapshot } from "@/types/trading";
 
 const ViewLoader = () => (
   <div className="card flex min-h-[260px] items-center justify-center font-mono text-xs text-zinc-500">
@@ -39,6 +39,30 @@ const UserGuide = dynamic(() => import("@/components/UserGuide"), { loading: Vie
 const SymbolManager = dynamic(() => import("@/components/SymbolManager"), { loading: ViewLoader });
 
 const POLL_MS = 10000;
+
+const EMPTY_LOGS: WsSnapshot["logs"] = [];
+const EMPTY_SIGNALS: WsSnapshot["signals"] = {};
+const EMPTY_POSITIONS: WsSnapshot["positions"] = [];
+const DEFAULT_ML: NonNullable<WsSnapshot["ml"]> = {
+  trained: false,
+  accuracy: 0,
+  sampleCount: 0,
+  lastTrained: "",
+  featureImportances: [],
+};
+const DEFAULT_ACCOUNT: NonNullable<WsSnapshot["account"]> = {
+  login: 0,
+  balance: 0,
+  equity: 0,
+  freeMargin: 0,
+  marginLevel: 0,
+  currency: "USD",
+  server: "",
+  broker: "",
+  isConnected: false,
+  dailyPnL: 0,
+  dailyPnLPct: 0,
+};
 
 const VIEW_TITLES: Record<DashboardView, string> = {
   live: "LIVE MONITORING",
@@ -67,6 +91,15 @@ export default function DashboardPage() {
   const [loadingChart, setLoadingChart] = useState(true);
   const [authErrorStatus, setAuthErrorStatus] = useState<number | null>(null);
   const [authBannerDismissed, setAuthBannerDismissed] = useState(false);
+
+  const handleSelectView = useCallback((nextView: DashboardView) => {
+    startTransition(() => setView(nextView));
+  }, []);
+  const handleToggleCollapsed = useCallback(() => setSidebarCollapsed((v) => !v), []);
+  const handleCloseMobile = useCallback(() => setMobileMenuOpen(false), []);
+  const handleOpenMenu = useCallback(() => setMobileMenuOpen(true), []);
+  const handleOpenGuide = useCallback(() => startTransition(() => setView("guide")), []);
+  const handleOpenSymbols = useCallback(() => startTransition(() => setView("symbols")), []);
 
   useEffect(() => {
     return subscribeAuthError((status) => {
@@ -136,11 +169,11 @@ export default function DashboardPage() {
       {/* Sidebar pliable (desktop) / drawer (mobile) */}
       <Sidebar
         view={view}
-        onSelect={setView}
+        onSelect={handleSelectView}
         collapsed={sidebarCollapsed}
-        onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
+        onToggleCollapsed={handleToggleCollapsed}
         mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        onCloseMobile={handleCloseMobile}
       />
 
       {/* Zone principale */}
@@ -151,9 +184,9 @@ export default function DashboardPage() {
           latencyMs={latencyMs}
           symbolsCount={snapshot.signals ? Object.keys(snapshot.signals).length : null}
           onReconnect={reconnect}
-          onOpenMenu={() => setMobileMenuOpen(true)}
-          onOpenGuide={() => setView("guide")}
-          onOpenSymbols={() => setView("symbols")}
+          onOpenMenu={handleOpenMenu}
+          onOpenGuide={handleOpenGuide}
+          onOpenSymbols={handleOpenSymbols}
           title={VIEW_TITLES[view]}
         />
 
@@ -185,14 +218,14 @@ export default function DashboardPage() {
                 <KpiGrid snapshot={snapshot} equityCurve={equity1D} kpi={kpi} />
 
                 <TelemetryConsole
-                  logs={snapshot.logs ?? []}
-                  signals={snapshot.signals ?? {}}
-                  ml={snapshot.ml ?? { trained: false, accuracy: 0, sampleCount: 0, lastTrained: "", featureImportances: [] }}
+                  logs={snapshot.logs ?? EMPTY_LOGS}
+                  signals={snapshot.signals ?? EMPTY_SIGNALS}
+                  ml={snapshot.ml ?? DEFAULT_ML}
                   executionMetrics={snapshot.executionMetrics}
                 />
 
                 <ActivePositions
-                  positions={snapshot.positions ?? []}
+                  positions={snapshot.positions ?? EMPTY_POSITIONS}
                   maxPositions={maxConcurrentTrades}
                   currency={snapshot.account?.currency || "USD"}
                 />
@@ -235,27 +268,13 @@ export default function DashboardPage() {
                 <BrokerAccounts
                   embedded
                   engineRunning={connected}
-                  accountInfo={
-                    snapshot.account ?? {
-                      login: 0,
-                      balance: 0,
-                      equity: 0,
-                      freeMargin: 0,
-                      marginLevel: 0,
-                      currency: "USD",
-                      server: "",
-                      broker: "",
-                      isConnected: false,
-                      dailyPnL: 0,
-                      dailyPnLPct: 0,
-                    }
-                  }
+                  accountInfo={snapshot.account ?? DEFAULT_ACCOUNT}
                 />
               </div>
             )}
 
-            {view === "logs" && <LogsView logs={snapshot.logs ?? []} />}
-            {view === "guide" && <UserGuide onNavigate={setView} />}
+            {view === "logs" && <LogsView logs={snapshot.logs ?? EMPTY_LOGS} />}
+            {view === "guide" && <UserGuide onNavigate={handleSelectView} />}
           </div>
         </main>
       </div>
