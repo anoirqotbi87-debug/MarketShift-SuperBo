@@ -2,6 +2,7 @@
 
 import { memo } from "react";
 import { TrendingDown, TrendingUp, Wallet, Percent, Scale } from "lucide-react";
+import { formatNativeCurrency } from "@/lib/format";
 import type { EquityPoint, KpiMetrics, WsSnapshot } from "@/types/trading";
 
 interface KpiGridProps {
@@ -10,14 +11,12 @@ interface KpiGridProps {
   kpi: KpiMetrics | null;
 }
 
-const fmt = (v: number, digits = 2, suffix = "") =>
-  `${v.toLocaleString("fr-FR", { maximumFractionDigits: digits })}${suffix}`;
-
-const fmtUsd = (v: number) =>
-  `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 })}`;
+const fmtMoney = (v: number, currency: string, signed = false) =>
+  formatNativeCurrency(v, currency, { signed, maximumFractionDigits: 2 });
 
 function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
   const { account, kelly } = snapshot;
+  const currency = account?.currency || "USD";
 
   // Drawdown : pic-to-trough depuis la courbe d'équité disponible.
   let drawdownPct = 0;
@@ -46,22 +45,22 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
   const cards = [
     {
       label: "Solde",
-      value: fmtUsd(account?.balance ?? 0),
-      sub: `Équité ${fmtUsd(account?.equity ?? 0)}`,
+      value: fmtMoney(account?.balance ?? 0, currency),
+      sub: `Équité ${fmtMoney(account?.equity ?? 0, currency)}`,
       icon: <Wallet className="h-4 w-4 text-cyan-400" />,
       accent: "text-zinc-100",
       gauge: marginUsedPct,
     },
     {
       label: "P&L Journalier",
-      value: `${dailyPnL >= 0 ? "+" : ""}${fmtUsd(dailyPnL)}`,
+      value: fmtMoney(dailyPnL, currency, true),
       sub: `${(account?.dailyPnLPct ?? 0) >= 0 ? "+" : ""}${(account?.dailyPnLPct ?? 0).toFixed(2)}% du capital`,
       icon: dailyPnL >= 0 ? <TrendingUp className="h-4 w-4 text-emerald-400" /> : <TrendingDown className="h-4 w-4 text-rose-400" />,
       accent: dailyColor,
     },
     {
       label: "P&L Flottant",
-      value: `${unrealized >= 0 ? "+" : ""}${fmtUsd(unrealized)}`,
+      value: fmtMoney(unrealized, currency, true),
       sub: `${snapshot.positions.length} ${snapshot.positions.length > 1 ? "ouvertes" : "ouverte"}`,
       icon: <TrendingDown className={`h-4 w-4 ${unrealized >= 0 ? "text-emerald-400" : "text-rose-400"}`} />,
       accent: unrealized >= 0 ? "text-emerald-400" : "text-rose-400",
@@ -83,7 +82,7 @@ function KpiGrid({ snapshot, equityCurve, kpi }: KpiGridProps) {
     {
       label: "Profit Factor",
       value: profitFactor > 900 ? "∞" : profitFactor.toFixed(2),
-      sub: `Exp. ${fmt(kpi?.expectancy ?? 0)} $ · R/R ${(kelly.rrRatio ?? 0).toFixed(2)}`,
+      sub: `Exp. ${fmtMoney(kpi?.expectancy ?? 0, currency)} · R/R ${(kelly.rrRatio ?? 0).toFixed(2)}`,
       icon: <Scale className="h-4 w-4 text-amber-400" />,
       accent: "text-zinc-100",
     },

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Calculator } from "lucide-react";
 import { fetchKelly } from "@/lib/api";
+import { formatNativeCurrency } from "@/lib/format";
 import type { KellyApiResponse, KellyPositionSize, WsSnapshot } from "@/types/trading";
 
 const SYMBOLS = [
@@ -37,7 +38,7 @@ export default function KellySizer({ snapshot }: KellySizerProps) {
     const kellyPct = (kelly?.kellyPct ?? 0) || 25;
 
     // Hypothèse pip value standard pour les paires forexs (approx).
-    const pipValPerLot = symbol.startsWith("GOLD") || symbol.startsWith("BTC") ? 1 : 8;
+    const pipValPerLot = symbol.startsWith("GOLD") || symbol.startsWith("XAU") || symbol.startsWith("BTC") ? 1 : 8;
     const effectiveRisk = Math.min(riskPct, kellyPct / 5); // cap Kelly-recommandé
 
     const riskAmount = (balance * effectiveRisk) / 100;
@@ -53,6 +54,8 @@ export default function KellySizer({ snapshot }: KellySizerProps) {
     };
   }, [kelly, snapshot.account?.balance, riskPct, slPips, symbol]);
 
+  const currency = snapshot.account?.currency || "USD";
+  const symbolList = snapshot.activeSymbols?.length ? snapshot.activeSymbols : snapshot.availableSymbols?.length ? snapshot.availableSymbols : SYMBOLS;
   const maxRisk = kelly ? Math.max(1, Math.min(5, kelly.kellyPct / 5)) : 1.5;
 
   return (
@@ -77,7 +80,7 @@ export default function KellySizer({ snapshot }: KellySizerProps) {
             onChange={(e) => setSymbol(e.target.value)}
             className="mt-1 w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-200 focus:border-amber-700 focus:outline-none"
           >
-            {SYMBOLS.map((s) => (
+            {symbolList.map((s) => (
               <option key={s} value={s}>
                 {s}
               </option>
@@ -118,7 +121,7 @@ export default function KellySizer({ snapshot }: KellySizerProps) {
           <ResultBox label="Kelly" value={`${size.kellyPct.toFixed(1)}%`} accent="text-amber-400" />
           <ResultBox label="Risque appliqué" value={`${size.riskPct.toFixed(2)}%`} accent="text-emerald-400" />
           <ResultBox label="Taille (lots)" value={size.lots.toFixed(2)} accent="text-cyan-400" bold />
-          <ResultBox label="Exposition" value={`$${size.positionSize.toLocaleString("fr-FR")}`} accent="text-violet-400" />
+          <ResultBox label="Exposition" value={formatNativeCurrency(size.positionSize, currency, { maximumFractionDigits: 0 })} accent="text-violet-400" />
         </div>
       )}
 

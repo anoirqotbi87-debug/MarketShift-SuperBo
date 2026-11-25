@@ -194,6 +194,7 @@ export default function DashboardPage() {
                 <ActivePositions
                   positions={snapshot.positions ?? []}
                   maxPositions={maxConcurrentTrades}
+                  currency={snapshot.account?.currency || "USD"}
                 />
               </>
             )}
