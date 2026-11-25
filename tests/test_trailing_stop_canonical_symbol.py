@@ -67,5 +67,5 @@ def test_apply_trailing_stops_resolves_canonical_atr_for_broker_alias(monkeypatc
     called_ticket, called_sym, called_sl = engine.connector.modify_position.call_args[0]
     assert called_ticket == 2294021452
     assert called_sym == "USTECm"
-    # 26057.49 + 1.5 * 55.0 = 26139.99 (laisse respirer le trade au lieu de coller à l'entrée)
-    assert round(called_sl, 2) == 26139.99
+    # 26057.49 + 2.0 * 55.0 = 26167.49 (marge 2.0 ATR avant 3.0 ATR pour laisser respirer le trade)
+    assert round(called_sl, 2) == 26167.49
