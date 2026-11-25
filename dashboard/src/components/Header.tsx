@@ -46,7 +46,7 @@ export default function Header({
 }: HeaderProps) {
   const [showEmergency, setShowEmergency] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<{ text: string; isError: boolean } | null>(null);
 
   const { account, killSwitch, isPaused } = snapshot;
 
@@ -56,15 +56,17 @@ export default function Header({
     try {
       const res = await sendControlCommand(action);
       if (!res) {
-        setActionMsg("Échec : backend injoignable ou accès refusé");
+        setActionMsg({ text: "Échec : backend injoignable", isError: true });
+      } else if (res.error) {
+        setActionMsg({ text: res.error, isError: true });
       } else {
-        setActionMsg(res.message ?? res.error ?? "Action confirmée");
+        setActionMsg({ text: res.message ?? "Action confirmée", isError: false });
       }
     } catch {
-      setActionMsg("Erreur réseau vers le backend");
+      setActionMsg({ text: "Erreur réseau vers le backend", isError: true });
     } finally {
       setBusy(false);
-      setTimeout(() => setActionMsg(null), 4000);
+      setTimeout(() => setActionMsg(null), 5000);
     }
   };
 
@@ -135,7 +137,11 @@ export default function Header({
               <span className="hidden sm:inline">Guide</span>
             </button>
           )}
-          {actionMsg && <span className="text-[11px] text-zinc-500">{actionMsg}</span>}
+          {actionMsg && (
+            <span className={`text-[11px] font-medium ${actionMsg.isError ? "text-amber-300" : "text-emerald-400"}`}>
+              {actionMsg.text}
+            </span>
+          )}
           {isPaused ? (
             <button
               onClick={() => runAction("resume")}

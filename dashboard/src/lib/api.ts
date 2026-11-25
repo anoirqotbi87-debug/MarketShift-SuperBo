@@ -309,13 +309,41 @@ export async function fetchLogs(): Promise<import("@/types/trading").EngineLog[]
 
 /** POST /control — kill switch, reset, pause, resume. */
 export async function sendControlCommand(action: "kill" | "reset_kill" | "pause" | "resume") {
-  return request<{ message?: string; error?: string }>("/control", {
-    method: "POST",
-    body: JSON.stringify({ 
-      action,
-      ...(action === "reset_kill" ? { confirm_token: "RESET_KILL_SWITCH" } : {})
-    }),
-  });
+  const controller = new AbortController();
+  const timer =
+    typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 8000) : null;
+  try {
+    const key = getApiKey();
+    const res = await fetch(`${currentApiUrl}/control`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(key ? { "X-API-Key": key } : {}),
+      },
+      body: JSON.stringify({
+        action,
+        ...(action === "reset_kill" ? { confirm_token: "RESET_KILL_SWITCH" } : {}),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      error?: string;
+      detail?: string;
+    };
+    if (!res.ok) {
+      if (res.status === 401) {
+        setAuthErrorStatus(res.status);
+      }
+      return { error: data.detail ?? data.error ?? `Erreur HTTP ${res.status}` };
+    }
+    setAuthErrorStatus(null);
+    return data;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
