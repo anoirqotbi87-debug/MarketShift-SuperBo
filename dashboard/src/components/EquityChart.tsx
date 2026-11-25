@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { formatNativeCurrency } from "@/lib/format";
 import type { EquityPoint } from "@/types/trading";
 
 interface EquityChartProps {
@@ -18,6 +19,7 @@ interface EquityChartProps {
   benchmark: EquityPoint[];
   loading: boolean;
   connected?: boolean;
+  currency?: string;
 }
 
 type RangeKey = "1D" | "1M" | "1D+BM";
@@ -45,26 +47,24 @@ const RangeBtn = memo(function RangeBtn({
   );
 });
 
-const fmtUsd = (v: number) =>
-  `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("fr-FR", { maximumFractionDigits: 0 })}`;
 
-const ChartTooltip = memo(function ChartTooltip({ active, payload, label }: any) {
+
+const ChartTooltip = memo(function ChartTooltip({ active, payload, label, currency = "USD" }: any) {
   if (!active || !payload || payload.length === 0) return null;
   const row = payload[0].payload as EquityPoint;
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-950/95 px-3 py-2 font-mono text-[11px] shadow-xl">
       <p className="text-zinc-400">{label}</p>
-      <p className="mt-1 text-cyan-300">Équité : {fmtUsd(row.equity)}</p>
-      <p className="text-zinc-300">Solde : {fmtUsd(row.balance)}</p>
+      <p className="mt-1 text-cyan-300">Équité : {formatNativeCurrency(row.equity, currency, { maximumFractionDigits: 2 })}</p>
+      <p className="text-zinc-300">Solde : {formatNativeCurrency(row.balance, currency, { maximumFractionDigits: 2 })}</p>
       <p className={row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}>
-        P&L : {row.dailyPnL >= 0 ? "+" : ""}
-        {fmtUsd(row.dailyPnL)}
+        P&L : {formatNativeCurrency(row.dailyPnL, currency, { signed: true, maximumFractionDigits: 2 })}
       </p>
     </div>
   );
 });
 
-function EquityChartComponent({ data1D, data1M, benchmark, loading, connected = true }: EquityChartProps) {
+function EquityChartComponent({ data1D, data1M, benchmark, loading, connected = true, currency = "USD" }: EquityChartProps) {
   const [range, setRange] = useState<RangeKey>("1D");
   const [, startTransition] = useTransition();
 
@@ -147,10 +147,10 @@ function EquityChartComponent({ data1D, data1M, benchmark, loading, connected = 
                 tick={{ fill: "#71717a", fontSize: 10, fontFamily: "var(--font-jetbrains)" }}
                 tickLine={false}
                 axisLine={false}
-                width={64}
-                tickFormatter={fmtUsd}
+                width={76}
+                tickFormatter={(v) => formatNativeCurrency(Number(v), currency, { maximumFractionDigits: 0 })}
               />
-              <Tooltip content={<ChartTooltip />} isAnimationActive={false} />
+              <Tooltip content={<ChartTooltip currency={currency} />} isAnimationActive={false} />
               <Area
                 type="monotone"
                 dataKey="equity"

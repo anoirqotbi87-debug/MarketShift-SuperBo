@@ -7,16 +7,29 @@ import MarketDepthChart from "./MarketDepthChart";
 import NewsFeed from "./NewsFeed";
 import InfraMonitor from "./InfraMonitor";
 import PositionDistribution from "./PositionDistribution";
-import type { WsSnapshot } from "@/types/trading";
+import EquityChart from "./EquityChart";
+import type { EquityPoint, WsSnapshot } from "@/types/trading";
 
 interface AnalyticsViewProps {
   snapshot: WsSnapshot;
+  equity1D: EquityPoint[];
+  equity1M: EquityPoint[];
+  benchmark: EquityPoint[];
+  loadingChart: boolean;
+  connected: boolean;
 }
 
-/** Vue Analytics — réunit market overview, carnet d'ordres, news, infra et répartition. */
-export default function AnalyticsView({ snapshot }: AnalyticsViewProps) {
+/** Vue Analytics — réunit courbe d'équité, market overview, carnet d'ordres, news, infra et répartition. */
+export default function AnalyticsView({
+  snapshot,
+  equity1D,
+  equity1M,
+  benchmark,
+  loadingChart,
+  connected,
+}: AnalyticsViewProps) {
   const [depthSymbol, setDepthSymbol] = useState("EURUSD");
-  const depthSymbols = snapshot.availableSymbols?.length ? snapshot.availableSymbols : ["EURUSD", "GBPUSD", "USDJPY", "GOLD", "US30", "US100", "BTCUSD", "ETHUSD", "SOLUSD"];
+  const depthSymbols = snapshot.activeSymbols?.length ? snapshot.activeSymbols : snapshot.availableSymbols?.length ? snapshot.availableSymbols : ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "US30", "US100", "BTCUSD", "ETHUSD"];
   const [tab, setTab] = useState<"market" | "depth" | "news" | "infra">("market");
 
   return (
@@ -55,6 +68,14 @@ export default function AnalyticsView({ snapshot }: AnalyticsViewProps) {
 
       {tab === "market" && (
         <>
+          <EquityChart
+            data1D={equity1D}
+            data1M={equity1M}
+            benchmark={benchmark}
+            loading={loadingChart}
+            connected={connected}
+            currency={snapshot.account?.currency || "USD"}
+          />
           <MarketOverview />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <PositionDistribution snapshot={snapshot} />
