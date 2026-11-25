@@ -156,15 +156,15 @@ class TelegramNotifier:
                         try:
                             self._queue.get_nowait()
                             self._queue.put_nowait(None)
-                        except Exception:
-                            pass
+                        except Exception as q_err:
+                            logging.debug(f"[Telegram] Purge file d'arrêt ignorée : {q_err}")
                 self._worker_thread.join(timeout=timeout)
 
             if self._session is not None:
                 try:
                     self._session.close()
-                except Exception:
-                    pass
+                except Exception as sess_err:
+                    logging.debug(f"[Telegram] Fermeture session ignorée : {sess_err}")
                 self._session = None
 
     def __enter__(self) -> "TelegramNotifier":
@@ -279,8 +279,8 @@ class TelegramNotifier:
                     resp_json["parameters"] = {}
                 try:
                     resp_json["parameters"]["retry_after"] = float(resp.headers["Retry-After"])
-                except Exception:
-                    pass
+                except Exception as ra_err:
+                    logging.debug(f"[Telegram] Retry-After invalide ignoré : {ra_err}")
 
             return status_code, resp_json
         else:
@@ -308,8 +308,8 @@ class TelegramNotifier:
                         resp_json["parameters"] = {}
                     try:
                         resp_json["parameters"]["retry_after"] = float(http_err.headers["Retry-After"])
-                    except Exception:
-                        pass
+                    except Exception as ra_err:
+                        logging.debug(f"[Telegram] Retry-After HTTPError ignoré : {ra_err}")
                 return status_code, resp_json
 
     def _dispatch_with_retry(self, url: str, item: Dict[str, Any]) -> None:

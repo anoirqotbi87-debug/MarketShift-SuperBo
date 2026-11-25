@@ -272,8 +272,8 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
         if not secrets.compare_digest(header_api_key, valid_key):
             try:
                 await websocket.close(code=1008, reason="Invalid API Key")
-            except Exception:
-                pass
+            except Exception as ws_err:
+                logging.debug(f"[WebSocket] Fermeture refus auth ignorée : {ws_err}")
             return
         await _ws_manager.connect(websocket)
     elif raw_ws_proto is not None:
@@ -293,8 +293,8 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
         if not matched:
             try:
                 await websocket.close(code=1008, reason="Invalid API Key")
-            except Exception:
-                pass
+            except Exception as ws_err:
+                logging.debug(f"[WebSocket] Fermeture refus auth ignorée : {ws_err}")
             return
         await websocket.accept(subprotocol=chosen_subprotocol)
         if websocket not in _ws_manager.active_connections:
@@ -308,8 +308,8 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
         if not secrets.compare_digest(api_key, valid_key):
             try:
                 await websocket.close(code=1008, reason="Invalid API Key")
-            except Exception:
-                pass
+            except Exception as ws_err:
+                logging.debug(f"[WebSocket] Fermeture refus auth ignorée : {ws_err}")
             return
         await _ws_manager.connect(websocket)
     else:
@@ -326,8 +326,8 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
         if not provided_key or not secrets.compare_digest(provided_key, valid_key):
             try:
                 await websocket.close(code=1008, reason="Invalid API Key")
-            except Exception:
-                pass
+            except Exception as ws_err:
+                logging.debug(f"[WebSocket] Fermeture refus auth ignorée : {ws_err}")
             return
 
         if websocket not in _ws_manager.active_connections:
@@ -364,8 +364,8 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             # client qui attend receive_json() resterait suspendu indéfiniment
             # (le disconnect() ci-dessus ne fait que retirer la connexion de la liste).
             await websocket.close(code=1011, reason="Internal error")
-        except Exception:
-            pass
+        except Exception as ws_err:
+            logging.debug(f"[WebSocket] Fermeture erreur ignorée : {ws_err}")
 
 
 async def _broadcast_loop():
@@ -408,8 +408,8 @@ def _build_ws_snapshot() -> dict:
                 start_balance = acc.balance - realized_daily
                 if start_balance > 0:
                     daily_pct = ((realized_daily + unrealized) / start_balance) * 100
-            except Exception:
-                pass
+            except Exception as pnl_err:
+                logging.debug(f"[WS] Calcul daily_pct ignoré : {pnl_err}")
 
             account_data = {
                 "login":       acc.login,
@@ -505,8 +505,8 @@ def _build_ws_snapshot() -> dict:
     if _engine and hasattr(_engine, 'news_filter') and _engine.news_filter:
         try:
             macro_data = _engine.news_filter.get_embargo_summary(_engine.symbols)
-        except Exception:
-            pass
+        except Exception as macro_err:
+            logging.debug(f"[WS] Résumé macro ignoré : {macro_err}")
 
 
     return {
@@ -1125,8 +1125,8 @@ def get_symbols(api_key: str = Depends(verify_api_key)):
                         "sl_pips":    sig.sl_pips,
                         "tp_pips":    sig.tp_pips,
                     }
-            except Exception:
-                pass
+            except Exception as sig_err:
+                logging.debug(f"[API] Lecture signal ignorée : {sig_err}")
 
         # Positions ouvertes sur ce symbole
         open_positions = [
@@ -2828,8 +2828,8 @@ def _resolve_broker_symbol(connector, symbol: str) -> str:
             r = active.resolve_symbol(symbol)
             if r:
                 return r
-        except Exception:
-            pass
+        except Exception as sym_err:
+            logging.debug(f"[API] Résolution symbole {symbol} ignorée : {sym_err}")
     return symbol
 
 
@@ -3328,8 +3328,8 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
         login_cfg = 0
         try:
             login_cfg = int(Config.XM_LOGIN) if Config.XM_LOGIN else 0
-        except Exception:
-            pass
+        except Exception as cfg_err:
+            logging.debug(f"[API] XM_LOGIN invalide ignoré : {cfg_err}")
         fallback = MT5Connector(login_cfg, "", "", enforce_demo_only=not allow_real)
 
         new_router = BrokerRouter(primary=target, fallback=fallback)

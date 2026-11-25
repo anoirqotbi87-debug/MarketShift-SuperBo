@@ -76,10 +76,9 @@ class MLPredictor:
         )
 
     def __del__(self):
-        try:
+        from contextlib import suppress
+        with suppress(Exception):
             self.shutdown(wait=False)
-        except Exception:
-            pass
 
     def warmup(self, timeout_seconds: float = 5.0) -> int:
         """

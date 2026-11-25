@@ -105,3 +105,57 @@ def test_kill_switch_class_direct_reset_logic():
         reason='Réarmement manuel autorisé',
         details='Le système reprend ses opérations sous surveillance.'
     )
+
+
+def test_circuit_breaker_reset_daily_baseline_prevents_immediate_retrigger():
+    from agents.kill_switch import KillSwitch
+    from agents.circuit_breaker import CircuitBreaker
+
+    state_mgr = MagicMock()
+    state_mgr.account = AccountInfo(
+        login=123456, balance=1000.0, equity=1000.0, free_margin=900.0,
+        margin_level=500.0, currency="USD", server="Broker-Demo", trade_mode=0
+    )
+    ks = KillSwitch(connector=MagicMock(), notifier=MagicMock())
+    cb = CircuitBreaker(state_manager=state_mgr, kill_switch=ks)
+    cb.max_daily_loss_pct = 0.05
+
+    assert cb.check() is True
+    assert ks.is_triggered is False
+
+    # Simulation d'une perte > 5% déclenchant le Kill Switch
+    state_mgr.account.equity = 940.0
+    assert cb.check() is False
+    assert ks.is_triggered is True
+
+    # Réarmement manuel + ré-ancrage de la référence journalière
+    ks.activated_at = time.time() - 70.0
+    assert ks.reset(confirm_token='RESET_KILL_SWITCH', min_cooldown_seconds=60.0) is True
+    cb.reset_daily_baseline()
+
+    assert cb.daily_start_balance == 940.0
+    assert cb.high_water_mark == 940.0
+    assert cb.check() is True
+    assert ks.is_triggered is False
+
+
+def test_settings_max_daily_loss_pct_persists_and_validates(client):
+    with patch.object(Config, 'API_SECRET_KEY', 'test_key_m04'), \
+         patch.object(Config, 'MAX_DAILY_LOSS_PCT', 0.05):
+        headers = {'X-API-Key': 'test_key_m04'}
+        with patch('api.server._engine') as mock_engine, \
+             patch('api.server.atomic_update_env') as mock_env_write:
+            _make_operational(mock_engine)
+
+            res = client.post('/settings', json={'max_daily_loss_pct': 0.08}, headers=headers)
+            assert res.status_code == 200
+            assert res.json()['max_daily_loss_pct'] == 0.08
+            assert mock_engine.circuit_breaker.max_daily_loss_pct == 0.08
+            mock_env_write.assert_called_once_with({'MAX_DAILY_LOSS_PCT': '0.08'})
+
+            get_res = client.get('/settings', headers=headers)
+            assert get_res.status_code == 200
+            assert get_res.json()['max_daily_loss_pct'] == 0.08
+
+            bad_res = client.post('/settings', json={'max_daily_loss_pct': 0.90}, headers=headers)
+            assert bad_res.status_code == 422
