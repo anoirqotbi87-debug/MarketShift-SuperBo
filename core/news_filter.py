@@ -1,4 +1,5 @@
 import logging
+import math
 import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional
@@ -145,6 +146,7 @@ class NewsFilter:
                 "windowStartUtc": window_start.isoformat(),
                 "windowEndUtc": window_end.isoformat(),
                 "isInEmbargo": is_in_embargo,
+                "remainingMinutes": round(max(0.0, (window_end - now).total_seconds() / 60.0), 1) if is_in_embargo else 0.0,
                 "status": status,
                 "affectedSymbols": affected
             })
@@ -208,15 +210,19 @@ class NewsFilter:
                 
                 if window_start <= now <= window_end:
                     time_until = (news_time - now).total_seconds() / 60.0
+                    remaining_min = max(0, math.ceil((window_end - now).total_seconds() / 60.0))
+                    resume_str = window_end.astimezone().strftime("%H:%M")
                     if time_until > 0:
                         logging.warning(
                             f"[NewsFilter] 🚨 EMBARGO ACTIF sur {symbol} : Annonce '{news['title']}' "
-                            f"dans {time_until:.0f} mins ({news['country']}). Trades suspendus."
+                            f"dans {time_until:.0f} mins ({news['country']}). Trades suspendus — "
+                            f"reprise dans {remaining_min} min (à {resume_str})."
                         )
                     else:
                         logging.warning(
                             f"[NewsFilter] 🚨 EMBARGO ACTIF sur {symbol} : Annonce '{news['title']}' "
-                            f"sortie il y a {abs(time_until):.0f} mins ({news['country']}). Trades suspendus."
+                            f"sortie il y a {abs(time_until):.0f} mins ({news['country']}). Trades suspendus — "
+                            f"reprise dans {remaining_min} min (à {resume_str})."
                         )
                     return True
                     
