@@ -159,3 +159,50 @@ def test_settings_max_daily_loss_pct_persists_and_validates(client):
 
             bad_res = client.post('/settings', json={'max_daily_loss_pct': 0.90}, headers=headers)
             assert bad_res.status_code == 422
+
+
+def test_kill_switch_preserves_manual_positions_on_circuit_breaker():
+    from types import SimpleNamespace
+    from agents.kill_switch import KillSwitch
+
+    manual_pos = SimpleNamespace(ticket=111, symbol="BTCUSDc", magic=0)
+    bot_pos = SimpleNamespace(ticket=222, symbol="ETHUSDc", magic=10056)
+
+    connector = MagicMock()
+    connector.connected = True
+    connector.read_only = False
+    connector.get_positions.return_value = [manual_pos, bot_pos]
+    connector.close_position.return_value = True
+
+    ks = KillSwitch(connector=connector, notifier=MagicMock())
+    ks.activate("TRAILING_DRAWDOWN_LIMIT_REACHED")
+
+    connector.close_position.assert_called_once_with(222)
+
+    # Sur déclenchement manuel explicite (Emergency Kill Switch UI), tout est fermé
+    connector.close_position.reset_mock()
+    ks.is_triggered = False
+    ks.activate("MANUAL_TRIGGER_API")
+    assert connector.close_position.call_count == 2
+
+
+def test_circuit_breaker_ignores_winning_pullback_when_trailing_dd_disabled():
+    from agents.kill_switch import KillSwitch
+    from agents.circuit_breaker import CircuitBreaker
+
+    state_mgr = MagicMock()
+    state_mgr.account = AccountInfo(
+        login=123456, balance=10000.0, equity=11000.0, free_margin=9000.0,
+        margin_level=500.0, currency="USD", server="Broker-Demo", trade_mode=0
+    )
+    ks = KillSwitch(connector=MagicMock(), notifier=MagicMock())
+    cb = CircuitBreaker(state_manager=state_mgr, kill_switch=ks)
+    cb.trailing_dd_enabled = False
+    cb.max_daily_loss_pct = 0.05
+
+    assert cb.check() is True
+
+    # Recul de > 5% depuis le pic (11000 -> 10400) mais toujours gagnant (+400 > balance 10000)
+    state_mgr.account.equity = 10400.0
+    assert cb.check() is True
+    assert ks.is_triggered is False

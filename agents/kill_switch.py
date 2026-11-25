@@ -30,8 +30,8 @@ class KillSwitch:
             raise PermissionError("Le mode passif (passive_mode) ne peut être désactivé.")
         self._passive_mode = bool(val)
 
-    def activate(self, reason: str):
-        """Active l'arrêt d'urgence et ferme toutes les positions (Article 12 RTS 6)"""
+    def activate(self, reason: str, close_manual_positions: Optional[bool] = None):
+        """Active l'arrêt d'urgence et ferme les positions du bot (et manuelles uniquement sur déclenchement manuel)."""
         with self._lock:
             if self.is_triggered:
                 return
@@ -58,15 +58,20 @@ class KillSwitch:
                     self.notifier.notify_critical_event(
                         "KILL_SWITCH",
                         reason=reason,
-                        details=f"Emergency liquidation triggered: {pos_count} positions closed"
+                        details=f"Emergency liquidation triggered: {pos_count} positions checked"
                     )
                 except Exception as notif_err:
                     logging.error(f"KillSwitch: Erreur dispatch notification: {notif_err}")
 
-            self._close_all_positions()
+            include_manual = (
+                close_manual_positions
+                if close_manual_positions is not None
+                else (reason == "MANUAL_TRIGGER_API")
+            )
+            self._close_all_positions(close_manual_positions=include_manual)
 
-    def _close_all_positions(self):
-        """Ferme drastiquement toutes les positions ouvertes"""
+    def _close_all_positions(self, close_manual_positions: bool = False):
+        """Ferme les positions ouvertes (préserve les trades manuels magic==0 sauf demande explicite)."""
         if not getattr(self.connector, "connected", False):
             logging.error("KillSwitch: Impossible de fermer les positions, MT5 non connecté.")
             return
@@ -74,6 +79,11 @@ class KillSwitch:
         try:
             positions = self.connector.get_positions()
             for pos in positions:
+                if not close_manual_positions and getattr(pos, "magic", None) == 0:
+                    logging.info(
+                        f"KillSwitch: Position manuelle {pos.ticket} ({getattr(pos, 'symbol', '')}, magic=0) préservée."
+                    )
+                    continue
                 success = self.connector.close_position(pos.ticket)
                 if success:
                     logging.info(f"KillSwitch: Position {pos.ticket} fermée avec succès.")
