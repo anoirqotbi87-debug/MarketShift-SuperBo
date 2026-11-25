@@ -124,7 +124,7 @@ export default function TelemetryConsole({ logs, signals, ml, executionMetrics }
 
       {/* Flux des logs */}
       {!collapsed && (
-        <div className="flex-1 overflow-y-auto px-4 py-2 font-mono text-[11px] leading-relaxed">
+        <div className="max-h-[440px] min-h-[280px] flex-1 overflow-y-auto px-4 py-2 font-mono text-xs leading-relaxed">
           {filtered.length === 0 ? (
             <p className="py-6 text-center text-zinc-600">
               Aucun log — en attente de la première connexion…
