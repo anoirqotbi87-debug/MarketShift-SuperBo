@@ -519,6 +519,14 @@ class Engine:
                 await asyncio.sleep(0.1)
                 continue
             if self.kill_switch.is_triggered:
+                # Maintenir la fraîcheur de state_manager pour éviter le deadlock 503 sur reset_kill
+                try:
+                    _fetch_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
+                    await asyncio.wait_for(
+                        asyncio.to_thread(self.state_manager.update_state), timeout=_fetch_timeout
+                    )
+                except Exception as ks_state_err:
+                    logging.debug(f"[Engine] update_state sous KillSwitch ignoré : {ks_state_err}")
                 await asyncio.sleep(1)
                 continue
 
