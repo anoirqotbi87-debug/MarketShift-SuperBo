@@ -48,8 +48,7 @@ const VIEW_TITLES: Record<DashboardView, string> = {
   grid: "GRID SEARCH",
   backtest: "BACKTEST STUDIO",
   ml: "ML ENGINE",
-  mt5: "MT5 BRIDGE",
-  brokers: "COMPTES BROKER",
+  mt5: "MT5 & COMPTES BROKER",
   config: "CONFIG & RISQUE",
   logs: "TERMINAL LOGS",
   guide: "MODE OPÉRATOIRE & GUIDE UTILISATEUR",
@@ -235,27 +234,28 @@ export default function DashboardPage() {
             {view === "ml" && <MlEngineView />}
 
             {view === "mt5" && (
-              <Mt5BridgeView snapshot={snapshot} connected={connected} pingMs={latencyMs} onReconnect={reconnect} onOpenBrokers={() => setView("brokers")} />
-            )}
-
-            {view === "brokers" && (
-              <BrokerAccounts
-                accountInfo={
-                  snapshot.account ?? {
-                    login: 0,
-                    balance: 0,
-                    equity: 0,
-                    freeMargin: 0,
-                    marginLevel: 0,
-                    currency: "USD",
-                    server: "",
-                    broker: "",
-                    isConnected: false,
-                    dailyPnL: 0,
-                    dailyPnLPct: 0,
+              <div className="space-y-4">
+                <Mt5BridgeView snapshot={snapshot} connected={connected} pingMs={latencyMs} onReconnect={reconnect} />
+                <BrokerAccounts
+                  embedded
+                  engineRunning={connected}
+                  accountInfo={
+                    snapshot.account ?? {
+                      login: 0,
+                      balance: 0,
+                      equity: 0,
+                      freeMargin: 0,
+                      marginLevel: 0,
+                      currency: "USD",
+                      server: "",
+                      broker: "",
+                      isConnected: false,
+                      dailyPnL: 0,
+                      dailyPnLPct: 0,
+                    }
                   }
-                }
-              />
+                />
+              </div>
             )}
 
             {view === "logs" && <LogsView logs={snapshot.logs ?? []} />}
