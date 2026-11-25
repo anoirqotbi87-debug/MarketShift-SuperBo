@@ -90,6 +90,12 @@ class AppConfig(BaseSettings):
     # ── Telegram Alert Settings ──────────────────────────────────────────────
     TELEGRAM_BOT_TOKEN: str = Field(default="", description="Telegram Bot API Token")
     TELEGRAM_CHAT_ID: str = Field(default="", description="Telegram Chat ID for alerts")
+    TELEGRAM_QUANT_REPORT_INTERVAL_HOURS: float = Field(
+        default=4.0,
+        ge=0.0,
+        le=24.0,
+        description="Intervalle en heures du rapport quant périodique Telegram (0 = désactivé)",
+    )
 
     # ── MetaApi Cloud Settings (B-01) ────────────────────────────────────────
     METAAPI_TOKEN: str = Field(default="", description="MetaApi Cloud Access Token")

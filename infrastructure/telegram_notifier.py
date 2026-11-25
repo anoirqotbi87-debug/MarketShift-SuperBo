@@ -571,6 +571,87 @@ class TelegramNotifier:
         )
         return self.send_message(msg)
 
+    @staticmethod
+    def _format_currency_amount(amount: float, currency: str = "USD", signed: bool = False) -> str:
+        """Formate un montant dans la devise native du compte (ex: $12.34 pour USD, 12.34 USC pour Cent)."""
+        ccy = (currency or "USD").strip().upper()
+        abs_val = abs(float(amount))
+        if signed:
+            sign = "+" if amount >= 0 else "-"
+        else:
+            sign = "-" if amount < 0 else ""
+        if ccy == "USD":
+            return f"{sign}${abs_val:.2f}"
+        return f"{sign}{abs_val:.2f} {html.escape(ccy)}"
+
+    def notify_periodic_quant_report(
+        self,
+        interval_hours: float,
+        balance: float,
+        equity: float,
+        currency: str = "USD",
+        daily_pnl: float = 0.0,
+        daily_pnl_pct: float = 0.0,
+        open_positions: int = 0,
+        total_trades: int = 0,
+        win_rate: float = 0.0,
+        realized_rr: float = 0.0,
+        profit_factor: Optional[float] = None,
+        p95_latency_ms: float = 0.0,
+        fill_rate_pct: float = 0.0,
+        orders_executed: int = 0,
+        top_rejections: Optional[list] = None,
+        account_label: Optional[str] = None,
+        active_symbols_count: Optional[int] = None,
+    ) -> bool:
+        """
+        Envoie un rapport quantitatif périodique (par défaut toutes les 4h) sur Telegram.
+        Utilise la devise native du compte (USC / USD / EUR...) sans jamais exposer de secret.
+        """
+        icon = "📈" if daily_pnl >= 0 else "📉"
+        interval_str = f"{int(interval_hours)}h" if float(interval_hours).is_integer() else f"{interval_hours:.1f}h"
+        bal_str = self._format_currency_amount(balance, currency, signed=False)
+        eq_str = self._format_currency_amount(equity, currency, signed=False)
+        pnl_str = self._format_currency_amount(daily_pnl, currency, signed=True)
+        pnl_pct_sign = "+" if daily_pnl_pct >= 0 else ""
+        pnl_pct_str = f"{pnl_pct_sign}{daily_pnl_pct * 100:.2f}%"
+
+        if profit_factor is None:
+            pf_str = "∞" if (total_trades > 0 and win_rate > 0) else "N/A"
+        else:
+            pf_str = f"{profit_factor:.2f}"
+
+        account_line = (
+            f"• <b>Compte</b>: <code>{html.escape(str(account_label))}</code>\n"
+            if account_label
+            else ""
+        )
+        symbols_suffix = f" ({int(active_symbols_count)} symboles actifs)" if active_symbols_count is not None else ""
+
+        if top_rejections:
+            formatted_rej = ", ".join(
+                f"{html.escape(str(reason))} ({int(count)})"
+                for reason, count in top_rejections[:3]
+            )
+        else:
+            formatted_rej = "Aucun"
+
+        msg = (
+            f"{icon} <b>RAPPORT QUANT PÉRIODIQUE ({interval_str})</b>\n"
+            f"━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"{account_line}"
+            f"• <b>Solde / Équité</b>: <code>{bal_str} / {eq_str}</code>\n"
+            f"• <b>PnL Jour</b>: <b>{pnl_str} ({pnl_pct_str})</b>\n"
+            f"• <b>Positions ouvertes</b>: <code>{int(open_positions)}</code>{symbols_suffix}\n"
+            f"• <b>Perf. réalisée</b> ({int(total_trades)} trades): "
+            f"WR <code>{win_rate * 100:.1f}%</code> | R/R <code>{realized_rr:.2f}</code> | PF <code>{pf_str}</code>\n"
+            f"• <b>Exécution</b>: p95 <code>{p95_latency_ms:.1f} ms</code> | "
+            f"Fill <code>{fill_rate_pct:.1f}%</code> ({int(orders_executed)} ordres)\n"
+            f"• <b>Top rejets pré-trade</b>: <code>{formatted_rej}</code>\n"
+            f"• <b>Horodatage</b>: <i>{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')}</i>"
+        )
+        return self.send_message(msg)
+
     # ── Aliases Métier Requis ──────────────────────────────────────────────────
 
     def notify_trade_open(

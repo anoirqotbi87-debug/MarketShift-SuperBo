@@ -193,6 +193,8 @@ class Engine:
 
         # Suivi de la date pour le résumé journalier (rollover minuit)
         self._last_summary_date: Optional[datetime.date] = datetime.date.today()
+        # Suivi du rapport quant périodique Telegram (initialisé au démarrage pour éviter un spam immédiat)
+        self._last_quant_report_ts: float = time.monotonic()
 
         # Anti-spam alerte déconnexion MT5 (latch)
         self._broker_disconnected_latched: bool = False
@@ -604,6 +606,18 @@ class Engine:
                 logging.warning("[Engine] ⏱️ Timeout (4s) sur daily summary — reporté au prochain cycle.")
             except Exception as e:
                 logging.error(f"[Engine] Erreur daily summary: {e}")
+
+            # Rapport quant périodique Telegram (par défaut toutes les 4h) — offload thread → timeout 4s
+            try:
+                _fetch_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
+                await asyncio.wait_for(
+                    asyncio.to_thread(self._check_periodic_quant_report),
+                    timeout=_fetch_timeout
+                )
+            except asyncio.TimeoutError:
+                logging.warning("[Engine] ⏱️ Timeout (4s) sur rapport quant périodique — reporté au prochain cycle.")
+            except Exception as e:
+                logging.error(f"[Engine] Erreur rapport quant périodique: {e}")
 
             # ── Exécution Parallèle (Zero Latency) ────────────────────────────
             self._cycle_queued_positions = []
@@ -1395,6 +1409,149 @@ class Engine:
             return False
         except Exception as e:
             logging.error(f"[Engine] Erreur check daily summary: {e}")
+            return False
+
+    def _compute_quant_report_metrics(self) -> Dict[str, Any]:
+        """Agrège les métriques quantitatives temps réel (compte, perf réalisée, latence, rejets)."""
+        account = getattr(self.state_manager, "account", None) if hasattr(self, "state_manager") else None
+        balance = float(getattr(account, "balance", 0.0) or 0.0) if account is not None else 0.0
+        equity = float(getattr(account, "equity", 0.0) or 0.0) if account is not None else 0.0
+        currency = str(getattr(account, "currency", None) or "USD").strip().upper() or "USD"
+
+        positions = getattr(self.state_manager, "positions", None) if hasattr(self, "state_manager") else None
+        open_positions = len(positions) if positions else 0
+        enabled_symbols = getattr(self, "enabled_symbols", None)
+        active_symbols_count = len(enabled_symbols) if enabled_symbols is not None else None
+
+        # Daily PnL depuis le CircuitBreaker (source de vérité journalière)
+        daily_pnl = 0.0
+        daily_pnl_pct = 0.0
+        cb = getattr(self, "circuit_breaker", None)
+        if cb is not None:
+            cb_status = cb.get_status() if hasattr(cb, "get_status") else {}
+            if isinstance(cb_status, dict) and "current_daily_pnl" in cb_status:
+                daily_pnl = float(cb_status.get("current_daily_pnl", 0.0) or 0.0)
+                daily_pnl_pct = float(cb_status.get("current_daily_pnl_pct", 0.0) or 0.0)
+            else:
+                daily_pnl = float(getattr(cb, "current_daily_pnl", 0.0) or 0.0)
+                daily_pnl_pct = float(getattr(cb, "current_daily_pnl_pct", 0.0) or 0.0)
+
+        # Performance réalisée (Win Rate, R/R réalisé, Profit Factor) depuis _closed_trades_cache
+        closed = getattr(self, "_closed_trades_cache", None) or []
+        total_trades = len(closed)
+        if total_trades > 0:
+            pnls = [float(t.get("pnl", 0.0)) for t in closed]
+            wins = [p for p in pnls if p > 0]
+            losses = [abs(p) for p in pnls if p < 0]
+            gross_profit = sum(wins)
+            gross_loss = sum(losses)
+            win_rate = len(wins) / total_trades
+            avg_win = (gross_profit / len(wins)) if wins else 0.0
+            avg_loss = (gross_loss / len(losses)) if losses else 0.0
+            realized_rr = (avg_win / avg_loss) if avg_loss > 0 else 0.0
+            profit_factor: Optional[float] = (
+                (gross_profit / gross_loss) if gross_loss > 0 else (None if gross_profit > 0 else 0.0)
+            )
+        else:
+            win_rate = float(getattr(self.position_sizer, "win_rate", 0.0) or 0.0) if hasattr(self, "position_sizer") else 0.0
+            realized_rr = float(getattr(self.position_sizer, "rr_ratio", 0.0) or 0.0) if hasattr(self, "position_sizer") else 0.0
+            profit_factor = None
+
+        # Métriques d'exécution (latence p95, fill rate, top rejets pré-trade)
+        exec_snap = execution_metrics.get_metrics()
+        p95_latency_ms = float(exec_snap.get("p95_routing_latency_ms", 0.0) or 0.0)
+        fill_rate_pct = float(exec_snap.get("fill_rate_pct", 0.0) or 0.0)
+        orders_executed = int(exec_snap.get("orders_executed", 0) or 0)
+        by_reason = (exec_snap.get("pretrade_rejections") or {}).get("by_reason") or {}
+        top_rejections = sorted(by_reason.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+
+        return {
+            "account_label": self._format_account_label(),
+            "balance": balance,
+            "equity": equity,
+            "currency": currency,
+            "daily_pnl": daily_pnl,
+            "daily_pnl_pct": daily_pnl_pct,
+            "open_positions": open_positions,
+            "active_symbols_count": active_symbols_count,
+            "total_trades": total_trades,
+            "win_rate": win_rate,
+            "realized_rr": realized_rr,
+            "profit_factor": profit_factor,
+            "p95_latency_ms": p95_latency_ms,
+            "fill_rate_pct": fill_rate_pct,
+            "orders_executed": orders_executed,
+            "top_rejections": top_rejections,
+        }
+
+    def _dispatch_periodic_quant_report(self, interval_hours: Optional[float] = None) -> bool:
+        """Compile et envoie le rapport quant périodique sur Telegram."""
+        try:
+            hours = (
+                float(interval_hours)
+                if interval_hours is not None
+                else float(getattr(Config, "TELEGRAM_QUANT_REPORT_INTERVAL_HOURS", 4.0) or 4.0)
+            )
+            m = self._compute_quant_report_metrics()
+            pf_display = f"{m['profit_factor']:.2f}" if m["profit_factor"] is not None else "N/A"
+            logging.info(
+                f"[Engine] 📊 Rapport quant périodique ({hours:.1f}h) : "
+                f"Bal={m['balance']:.2f} {m['currency']}, Eq={m['equity']:.2f} {m['currency']}, "
+                f"DailyPnL={m['daily_pnl']:+.2f} ({m['daily_pnl_pct']*100:+.2f}%), "
+                f"Pos={m['open_positions']}, WR={m['win_rate']*100:.1f}%, "
+                f"R/R={m['realized_rr']:.2f}, PF={pf_display}, p95={m['p95_latency_ms']:.1f}ms"
+            )
+            if self.notifier and hasattr(self.notifier, "notify_periodic_quant_report"):
+                return bool(
+                    self.notifier.notify_periodic_quant_report(
+                        interval_hours=hours,
+                        balance=m["balance"],
+                        equity=m["equity"],
+                        currency=m["currency"],
+                        daily_pnl=m["daily_pnl"],
+                        daily_pnl_pct=m["daily_pnl_pct"],
+                        open_positions=m["open_positions"],
+                        total_trades=m["total_trades"],
+                        win_rate=m["win_rate"],
+                        realized_rr=m["realized_rr"],
+                        profit_factor=m["profit_factor"],
+                        p95_latency_ms=m["p95_latency_ms"],
+                        fill_rate_pct=m["fill_rate_pct"],
+                        orders_executed=m["orders_executed"],
+                        top_rejections=m["top_rejections"],
+                        account_label=m["account_label"],
+                        active_symbols_count=m["active_symbols_count"],
+                    )
+                )
+            return False
+        except Exception as e:
+            logging.error(f"[Engine] Erreur dispatch rapport quant périodique: {e}")
+            return False
+
+    def _check_periodic_quant_report(
+        self,
+        current_ts: Optional[float] = None,
+        force: bool = False,
+    ) -> bool:
+        """Déclenche le rapport quant périodique Telegram si l'intervalle configuré est écoulé."""
+        try:
+            interval_hours = float(getattr(Config, "TELEGRAM_QUANT_REPORT_INTERVAL_HOURS", 4.0) or 0.0)
+            if interval_hours <= 0.0 and not force:
+                return False
+
+            now = time.monotonic() if current_ts is None else float(current_ts)
+            if getattr(self, "_last_quant_report_ts", None) is None:
+                self._last_quant_report_ts = now
+                return False
+
+            elapsed_sec = now - self._last_quant_report_ts
+            if force or elapsed_sec >= (interval_hours * 3600.0):
+                res = self._dispatch_periodic_quant_report(interval_hours=interval_hours if interval_hours > 0 else 4.0)
+                self._last_quant_report_ts = now
+                return res
+            return False
+        except Exception as e:
+            logging.error(f"[Engine] Erreur check rapport quant périodique: {e}")
             return False
 
     def _apply_trailing_stops(self):
