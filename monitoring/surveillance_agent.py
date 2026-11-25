@@ -124,20 +124,22 @@ class SurveillanceAgent:
                     self.engine.running = False
                     break
 
-                # Vérification du Drawdown global (Circuit Breaker)
-                self.circuit_breaker.check()
+                # Vérification du Drawdown global (Circuit Breaker) uniquement si Kill Switch inactif
+                if self.kill_switch.is_triggered:
+                    if not getattr(self, "_kill_switch_logged", False):
+                        logging.critical("[SurveillanceAgent] 🛡️ Kill Switch actif — Engine confiné en attente de réarmement manuel.")
+                        self._kill_switch_logged = True
+                else:
+                    if getattr(self, "_kill_switch_logged", False):
+                        logging.info("[SurveillanceAgent] ✅ Kill Switch réarmé — reprise de la surveillance Circuit Breaker.")
+                        self._kill_switch_logged = False
+                    self.circuit_breaker.check()
 
                 # Exécution du Walk-Forward Optimization du Week-end (Samedi)
                 self._run_weekend_wfo()
 
                 # Ancrage cryptographique périodique du journal d'audit (R-02)
                 self._run_periodic_audit_anchor()
-
-                # Si le Kill Switch a été déclenché (par l'humain ou le circuit breaker)
-                if self.kill_switch.is_triggered:
-                    logging.critical("[SurveillanceAgent] 🛑 Kill Switch activé détecté. Arrêt immédiat de l'Engine.")
-                    self.engine.running = False
-                    break
 
             except Exception as e:
                 logging.error(f"[SurveillanceAgent] Erreur dans la boucle de surveillance : {e}")
