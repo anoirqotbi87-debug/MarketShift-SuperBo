@@ -627,14 +627,23 @@ class Engine:
             except Exception as e:
                 logging.error(f"[Engine] Erreur rapport quant périodique: {e}")
 
-            # ── Exécution Parallèle (Zero Latency) ────────────────────────────
+            # ── Exécution Parallèle bornée (évite la saturation IPC MT5) ──────
             self._cycle_queued_positions = []
+            sem = getattr(self, "_mt5_cycle_semaphore", None)
+            if sem is None:
+                sem = asyncio.Semaphore(4)
+                self._mt5_cycle_semaphore = sem
+
+            async def _bounded_process(sym: str):
+                async with sem:
+                    return await self._process_symbol_async(sym)
+
             tasks = []
             for symbol in self.symbols:
                 if self.kill_switch.is_triggered:
                     break
                 if symbol in self.enabled_symbols:
-                    tasks.append(self._process_symbol_async(symbol))
+                    tasks.append(_bounded_process(symbol))
 
             if tasks:
                 results = await asyncio.gather(*tasks, return_exceptions=True)
