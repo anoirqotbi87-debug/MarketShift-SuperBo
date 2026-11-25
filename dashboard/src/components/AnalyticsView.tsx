@@ -29,7 +29,7 @@ export default function AnalyticsView({
   connected,
 }: AnalyticsViewProps) {
   const [depthSymbol, setDepthSymbol] = useState("EURUSD");
-  const depthSymbols = snapshot.availableSymbols?.length ? snapshot.availableSymbols : ["EURUSD", "GBPUSD", "USDJPY", "GOLD", "US30", "US100", "BTCUSD", "ETHUSD", "SOLUSD"];
+  const depthSymbols = snapshot.activeSymbols?.length ? snapshot.activeSymbols : snapshot.availableSymbols?.length ? snapshot.availableSymbols : ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "US30", "US100", "BTCUSD", "ETHUSD"];
   const [tab, setTab] = useState<"market" | "depth" | "news" | "infra">("market");
 
   return (
@@ -74,6 +74,7 @@ export default function AnalyticsView({
             benchmark={benchmark}
             loading={loadingChart}
             connected={connected}
+            currency={snapshot.account?.currency || "USD"}
           />
           <MarketOverview />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

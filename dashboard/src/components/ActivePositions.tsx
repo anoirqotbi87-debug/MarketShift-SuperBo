@@ -1,18 +1,19 @@
 "use client";
 
 import { Layers, ShieldCheck } from "lucide-react";
+import { formatNativeCurrency } from "@/lib/format";
 import type { WsPosition } from "@/types/trading";
 
 interface ActivePositionsProps {
   positions: WsPosition[];
   maxPositions?: number;
+  currency?: string;
 }
 
 const fmtPrice = (v: number) => v.toFixed(v >= 100 ? 1 : 5);
-const fmtUsd = (v: number) =>
-  `${v < 0 ? "-" : "+"}$${Math.abs(v).toLocaleString("fr-FR", { maximumFractionDigits: 2 })}`;
 
-export default function ActivePositions({ positions, maxPositions }: ActivePositionsProps) {
+
+export default function ActivePositions({ positions, maxPositions, currency = "USD" }: ActivePositionsProps) {
   if (positions.length === 0) {
     return (
       <section className="card flex h-full min-h-[180px] flex-col items-center justify-center gap-3 p-6">
@@ -92,7 +93,7 @@ export default function ActivePositions({ positions, maxPositions }: ActivePosit
                     {p.stopLoss > 0 ? fmtPrice(p.stopLoss) : "—"}
                   </td>
                   <td className={`px-3 py-2.5 text-right font-mono text-xs font-semibold ${pnlColor}`}>
-                    {fmtUsd(p.pnl)}
+                    {formatNativeCurrency(p.pnl, currency, { signed: true, maximumFractionDigits: 2 })}
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     {breakeven ? (
