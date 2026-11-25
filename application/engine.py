@@ -1193,6 +1193,17 @@ class Engine:
             f"Stratégies={','.join(strategy_names)} | PnL={pnl:+.2f}"
         )
 
+    @staticmethod
+    def _deal_position_direction(d: Any) -> str:
+        """Retourne la direction réelle d'ouverture (inverse le deal de clôture MT5 entry==1/2)."""
+        raw_type = getattr(d, 'type', 0)
+        if isinstance(raw_type, str):
+            return raw_type
+        is_buy_deal = (raw_type == getattr(mt5, 'DEAL_TYPE_BUY', 0))
+        if getattr(d, 'entry', None) in (1, 2):
+            return 'SELL' if is_buy_deal else 'BUY'
+        return 'BUY' if is_buy_deal else 'SELL'
+
     def _refresh_kelly_history(self):
         """Récupère l'historique réel MT5 pour alimenter le Kelly Criterion et notifier les clôtures (Thread-Safe)."""
         try:
@@ -1221,7 +1232,8 @@ class Engine:
                     # --- CORRECTION ANOMALIE : GHOST LEDGER ---
                     d_time = getattr(d, 'time', None)
                     parsed_time = _dt.datetime.fromtimestamp(d_time) if isinstance(d_time, (int, float)) else (d_time or _dt.datetime.now())
-                    deal_type_str = 'BUY' if getattr(d, 'type', 0) == getattr(mt5, 'DEAL_TYPE_BUY', 0) else 'SELL'
+                    deal_type_str = self._deal_position_direction(d)
+                    deal_close_price = float(d.price) if getattr(d, 'price', None) is not None else None
                     closed.append({
                         'pnl': float(d.profit), 
                         'symbol': str(d.symbol), 
@@ -1229,7 +1241,8 @@ class Engine:
                         'time': parsed_time,
                         'volume': float(d.volume),
                         'type': deal_type_str,
-                        'magic': getattr(d, 'magic', 0)
+                        'magic': getattr(d, 'magic', 0),
+                        'close_price': deal_close_price,
                     })
 
                 # Détection des nouveaux deals clôturés pour notification Telegram
@@ -1255,13 +1268,7 @@ class Engine:
             if self.notifier and new_closed_deals:
                 for d in new_closed_deals:
                     try:
-                        if getattr(d, 'entry', None) == 1:
-                            direction = 'BUY' if getattr(d, 'type', 1) == getattr(mt5, 'DEAL_TYPE_SELL', 1) else 'SELL'
-                        else:
-                            if isinstance(getattr(d, 'type', None), str):
-                                direction = d.type
-                            else:
-                                direction = 'BUY' if getattr(d, 'type', 0) == getattr(mt5, 'DEAL_TYPE_BUY', 0) else 'SELL'
+                        direction = self._deal_position_direction(d)
 
                         ticket_id = getattr(d, 'position_id', 0) or getattr(d, 'ticket', 0)
                         close_reason = self._classify_deal_close_reason(d)
@@ -1302,6 +1309,7 @@ class Engine:
                                     symbol=c['symbol'],
                                     profit=c['pnl'],
                                     close_time=c['time'],
+                                    close_price=c.get('close_price'),
                                     volume=c['volume'],
                                     type=c['type']
                                 )
