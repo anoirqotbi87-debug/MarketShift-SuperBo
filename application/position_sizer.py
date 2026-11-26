@@ -75,7 +75,11 @@ class PositionSizer:
         """
         try:
             from infrastructure.models import TradeRecord
-            records = self.db.query(TradeRecord).filter(TradeRecord.profit != None).all()
+            records = (
+                self.db.query(TradeRecord)
+                .filter(TradeRecord.profit.isnot(None), TradeRecord.magic.isnot(None), TradeRecord.magic != 0)
+                .all()
+            )
             if records:
                 self._trade_history = [{'pnl': r.profit} for r in records]
                 self._recalculate_stats()
