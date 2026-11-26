@@ -1054,47 +1054,57 @@ class Engine:
 
         # 7.2 Vérification du risque monétaire absolu vs équité (Garde-fou adaptatif au capital)
         account_equity = self.state_manager.account.equity if self.state_manager.account else 0.0
+        account_ccy = str(getattr(self.state_manager.account, "currency", None) or "USD").strip().upper()
         if account_equity > 0:
             pip_val = self._get_pip_value(symbol, sym_info, pip_size)
             effective_sl_pips = validated_signal.sl_pips or 20.0
             est_risk = effective_sl_pips * pip_val * volume
             
             # Formule adaptative :
-            # - Compte standard (>= 100$) : Max 3% du capital par trade (prudent/institutionnel)
-            # - Micro-compte (< 100$) : Tolérance micro-lot (0.01 lot) max(2.00$, 15% équité)
+            # - Compte standard (>= 100) : Max 3% du capital par trade (prudent/institutionnel)
+            # - Micro-compte (< 100) : Tolérance micro-lot (0.01 lot) max(2.00, 15% équité)
             if account_equity >= 100.0:
                 max_allowed_risk = account_equity * 0.03
-                threshold_label = f"3% de l'équité ({max_allowed_risk:.2f}$)"
+                threshold_label = f"3% de l'équité ({max_allowed_risk:.2f} {account_ccy})"
             else:
                 max_allowed_risk = max(2.00, account_equity * 0.15)
-                threshold_label = f"seuil micro-compte ({max_allowed_risk:.2f}$)"
+                threshold_label = f"seuil micro-compte ({max_allowed_risk:.2f} {account_ccy})"
 
             if est_risk > max_allowed_risk:
                 logging.critical(
-                    f"[Engine] 🚨 REJET RISQUE EXCESSIF : Perte potentielle {est_risk:.2f}$ "
-                    f"> {threshold_label} (Équité: {account_equity:.2f}$). Ordre bloqué pour préserver le capital."
+                    f"[Engine] 🚨 REJET RISQUE EXCESSIF : Perte potentielle {est_risk:.2f} {account_ccy} "
+                    f"> {threshold_label} (Équité: {account_equity:.2f} {account_ccy}). Ordre bloqué pour préserver le capital."
                 )
                 execution_metrics.record_pretrade_rejection("EXCESSIVE_RISK_PER_TRADE")
                 return
 
-            # 7.3 Plafond de chaleur portefeuille (Total Open SL Risk <= 3.5% équité)
-            if account_equity >= 100.0 and self.state_manager.positions:
+            # 7.3 Plafond de chaleur portefeuille sur positions du bot (Total Open SL Risk <= 3.5% équité)
+            bot_open_positions = [p for p in (self.state_manager.positions or []) if getattr(p, "magic", 0) != 0]
+            if account_equity >= 100.0 and bot_open_positions:
                 open_heat = 0.0
-                for op in self.state_manager.positions:
-                    op_canon = Config.canonicalize_symbol(getattr(op, "symbol", ""))
+                for op in bot_open_positions:
+                    op_raw_sym = getattr(op, "symbol", "") or ""
+                    op_canon = Config.canonicalize_symbol(op_raw_sym)
                     op_pip = StrategyBase.get_pip_size(op_canon)
+                    op_sym_info = None
+                    if self.connector and hasattr(self.connector, "get_symbol_info"):
+                        try:
+                            op_sym_info = self.connector.get_symbol_info(op_raw_sym or op_canon)
+                        except Exception:
+                            op_sym_info = None
+                    op_pip_val = self._get_pip_value(op_canon, op_sym_info, op_pip)
                     op_sl = float(getattr(op, "sl", 0.0) or 0.0)
                     op_open = float(getattr(op, "open_price", 0.0) or 0.0)
                     op_vol = float(getattr(op, "volume", 0.0) or 0.0)
                     if op_sl > 0 and op_open > 0 and op_pip > 0:
-                        open_heat += (abs(op_open - op_sl) / op_pip) * pip_val * op_vol
+                        open_heat += (abs(op_open - op_sl) / op_pip) * op_pip_val * op_vol
                     else:
                         open_heat += account_equity * 0.01
                 max_heat = account_equity * 0.035
                 if (open_heat + est_risk) > max_heat:
                     logging.warning(
-                        f"[Engine] 🛡️ Rejet Chaleur Portefeuille : risque ouvert ({open_heat:.2f}$) + "
-                        f"nouveau ({est_risk:.2f}$) > {max_heat:.2f}$ (3.5% équité)."
+                        f"[Engine] 🛡️ Rejet Chaleur Portefeuille : risque ouvert ({open_heat:.2f} {account_ccy}) + "
+                        f"nouveau ({est_risk:.2f} {account_ccy}) > {max_heat:.2f} {account_ccy} (3.5% équité)."
                     )
                     execution_metrics.record_pretrade_rejection("PORTFOLIO_HEAT_LIMIT")
                     return
