@@ -65,10 +65,6 @@ class OptimizationJobManager:
         try:
             logging.info(f"[AutoOptimizer] Début de l'optimisation métier sur {symbol} (Job {job_id})...")
             
-            # Hyperparameters space (Trading & Risk)
-            conf_thresholds = [55, 60, 65, 70, 75, 80]
-            sl_multipliers = [1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
-            
             best_sharpe = -999.0
             best_params = {}
             best_report = {}
@@ -140,148 +136,203 @@ class OptimizationJobManager:
             
             # Simulate ATR for dynamic stop losses
             df['atr'] = df['close'].rolling(14).std().bfill() * 1.5
-            
-            total_iterations = len(conf_thresholds) * len(sl_multipliers)
-            current_iter = 0
 
-            for conf in conf_thresholds:
-                for sl_m in sl_multipliers:
-                    # Simulation delay to make it realistic for UI progression (15 seconds total)
-                    time.sleep(1.0 / total_iterations)  # Réduit le délai pour plus de fluidité
-                    
-                    # 1. Identifier les signaux d'entrée réels (ML Confidence >= seuil)
-                    entries = df[df['ml_confidence'] >= conf].copy()
-                    num_trades = len(entries)
-                    
-                    if num_trades == 0:
-                        current_iter += 1
-                        self.jobs[job_id]["progress"] = int((current_iter / total_iterations) * 100)
+            # Split Walk-Forward 70% In-Sample / 30% Out-of-Sample
+            split_idx = max(100, int(len(df) * 0.7))
+            is_df = df.iloc[:split_idx]
+            oos_df = df.iloc[split_idx:] if split_idx < len(df) - 30 else df.iloc[0:0]
+
+            def _evaluate_slice(slice_df: pd.DataFrame, conf: float, sl_m: float, tp_m: float):
+                entries = slice_df[slice_df['ml_confidence'] >= conf]
+                if entries.empty:
+                    return None
+                wins = 0
+                losses = 0
+                gross_profit = 0.0
+                gross_loss = 0.0
+                equity = float(initial_balance)
+                peak = equity
+                max_dd_pct = 0.0
+                trade_pnls = []
+
+                for idx, row in entries.iterrows():
+                    entry_idx = slice_df.index.get_loc(idx)
+                    if entry_idx >= len(slice_df) - 1:
                         continue
-                        
-                    wins = 0
-                    losses = 0
-                    gross_profit = 0.0
-                    gross_loss = 0.0
-                    
-                    # 2. Simulation Vectorielle Rapide (Real Forward-Looking)
-                    tp_m = sl_m * 1.5  # Ratio R:R fixé à 1.5 pour la simulation
-                    
-                    for idx, row in entries.iterrows():
-                        # L'index temporel de l'entrée
-                        entry_idx = df.index.get_loc(idx)
-                        if entry_idx >= len(df) - 1:
-                            continue
-                            
-                        # Fenêtre future de 50 bougies pour voir si on touche SL ou TP
-                        future_df = df.iloc[entry_idx + 1 : min(entry_idx + 51, len(df))]
-                        if future_df.empty:
-                            continue
-                            
-                        entry_price = future_df.iloc[0]['open']
-                        atr = row['atr']
-                        if atr <= 0:
-                            continue
-                            
-                        direction = row['ml_direction'] # 1 = BUY, -1 = SELL
-                        
-                        if direction == 1:
-                            sl_price = entry_price - (atr * sl_m)
-                            tp_price = entry_price + (atr * tp_m)
-                            
-                            # Recherche du premier hit
-                            hit_sl = (future_df['low'] <= sl_price).idxmax()
-                            hit_tp = (future_df['high'] >= tp_price).idxmax()
-                            
-                            # Logique de résolution du premier touché
-                            if future_df.loc[hit_sl, 'low'] <= sl_price and future_df.loc[hit_tp, 'high'] >= tp_price:
-                                if hit_sl < hit_tp:
-                                    losses += 1
-                                    gross_loss += (atr * sl_m) * 1000  # PnL normé
-                                else:
-                                    wins += 1
-                                    gross_profit += (atr * tp_m) * 1000
-                            elif future_df.loc[hit_sl, 'low'] <= sl_price:
-                                losses += 1
-                                gross_loss += (atr * sl_m) * 1000
-                            elif future_df.loc[hit_tp, 'high'] >= tp_price:
-                                wins += 1
-                                gross_profit += (atr * tp_m) * 1000
-                            else:
-                                # Clôture à la fin de la fenêtre
-                                exit_price = future_df.iloc[-1]['close']
-                                pnl = (exit_price - entry_price) * 1000
-                                if pnl > 0:
-                                    wins += 1
-                                    gross_profit += pnl
-                                else:
-                                    losses += 1
-                                    gross_loss += abs(pnl)
-                                    
-                        elif direction == -1:
-                            sl_price = entry_price + (atr * sl_m)
-                            tp_price = entry_price - (atr * tp_m)
-                            
-                            hit_sl = (future_df['high'] >= sl_price).idxmax()
-                            hit_tp = (future_df['low'] <= tp_price).idxmax()
-                            
-                            if future_df.loc[hit_sl, 'high'] >= sl_price and future_df.loc[hit_tp, 'low'] <= tp_price:
-                                if hit_sl < hit_tp:
-                                    losses += 1
-                                    gross_loss += (atr * sl_m) * 1000
-                                else:
-                                    wins += 1
-                                    gross_profit += (atr * tp_m) * 1000
-                            elif future_df.loc[hit_sl, 'high'] >= sl_price:
-                                losses += 1
-                                gross_loss += (atr * sl_m) * 1000
-                            elif future_df.loc[hit_tp, 'low'] <= tp_price:
-                                wins += 1
-                                gross_profit += (atr * tp_m) * 1000
-                            else:
-                                exit_price = future_df.iloc[-1]['close']
-                                pnl = (entry_price - exit_price) * 1000
-                                if pnl > 0:
-                                    wins += 1
-                                    gross_profit += pnl
-                                else:
-                                    losses += 1
-                                    gross_loss += abs(pnl)
-
-                    real_num_trades = wins + losses
-                    if real_num_trades == 0:
-                        current_iter += 1
-                        self.jobs[job_id]["progress"] = int((current_iter / total_iterations) * 100)
+                    future_df = slice_df.iloc[entry_idx + 1 : min(entry_idx + 51, len(slice_df))]
+                    if future_df.empty:
+                        continue
+                    entry_price = float(future_df.iloc[0]['open'])
+                    atr = float(row['atr'])
+                    if atr <= 0:
                         continue
 
-                    net_profit = gross_profit - gross_loss
-                    win_rate_pct = (wins / real_num_trades) * 100
-                    max_drawdown = (gross_loss / initial_balance) * 100 * 0.4  # Est. max consecutive DD
-                    sharpe = (net_profit / initial_balance) / (max_drawdown / 100 + 0.01)
+                    direction = row['ml_direction']
+                    # Coût d'exécution réaliste (spread + slippage ≈ 5% d'ATR)
+                    exec_cost = (atr * 0.05) * 1000.0
+                    pnl = 0.0
 
-                    # Enregistrer le résultat
-                    results.append({
-                        "confThreshold": conf,
-                        "slMult": sl_m,
-                        "netProfit": round(net_profit, 2),
-                        "winRate": round(win_rate_pct, 2),
-                        "maxDrawdownPct": round(max_drawdown, 2),
-                        "sharpeRatio": round(sharpe, 2)
-                    })
+                    if direction == 1:
+                        sl_price = entry_price - (atr * sl_m)
+                        tp_price = entry_price + (atr * tp_m)
+                        hit_sl = (future_df['low'] <= sl_price).idxmax()
+                        hit_tp = (future_df['high'] >= tp_price).idxmax()
+                        sl_hit = future_df.loc[hit_sl, 'low'] <= sl_price
+                        tp_hit = future_df.loc[hit_tp, 'high'] >= tp_price
+                        if sl_hit and tp_hit:
+                            pnl = -((atr * sl_m) * 1000.0) if hit_sl < hit_tp else ((atr * tp_m) * 1000.0)
+                        elif sl_hit:
+                            pnl = -((atr * sl_m) * 1000.0)
+                        elif tp_hit:
+                            pnl = (atr * tp_m) * 1000.0
+                        else:
+                            pnl = (float(future_df.iloc[-1]['close']) - entry_price) * 1000.0
+                    elif direction == -1:
+                        sl_price = entry_price + (atr * sl_m)
+                        tp_price = entry_price - (atr * tp_m)
+                        hit_sl = (future_df['high'] >= sl_price).idxmax()
+                        hit_tp = (future_df['low'] <= tp_price).idxmax()
+                        sl_hit = future_df.loc[hit_sl, 'high'] >= sl_price
+                        tp_hit = future_df.loc[hit_tp, 'low'] <= tp_price
+                        if sl_hit and tp_hit:
+                            pnl = -((atr * sl_m) * 1000.0) if hit_sl < hit_tp else ((atr * tp_m) * 1000.0)
+                        elif sl_hit:
+                            pnl = -((atr * sl_m) * 1000.0)
+                        elif tp_hit:
+                            pnl = (atr * tp_m) * 1000.0
+                        else:
+                            pnl = (entry_price - float(future_df.iloc[-1]['close'])) * 1000.0
+                    else:
+                        continue
 
-                    # Mettre à jour le meilleur modèle
-                    if sharpe > best_sharpe:
-                        best_sharpe = sharpe
-                        best_params = {"confThreshold": conf, "slMult": sl_m}
-                        best_report = {
-                            "netProfit": round(net_profit, 2),
-                            "winRate": round(win_rate_pct, 2),
-                            "maxDrawdownPct": round(max_drawdown, 2),
-                            "sharpeRatio": round(sharpe, 2),
-                            "totalTrades": real_num_trades
-                        }
-                        
-                    current_iter += 1
-                    self.jobs[job_id]["progress"] = int((current_iter / total_iterations) * 100)
+                    pnl -= exec_cost
+                    trade_pnls.append(pnl)
+                    if pnl > 0:
+                        wins += 1
+                        gross_profit += pnl
+                    else:
+                        losses += 1
+                        gross_loss += abs(pnl)
+                    equity += pnl
+                    if equity > peak:
+                        peak = equity
+                    if peak > 0:
+                        dd = ((peak - equity) / peak) * 100.0
+                        if dd > max_dd_pct:
+                            max_dd_pct = dd
+
+                n_trades = wins + losses
+                if n_trades == 0:
+                    return None
+                net_profit = gross_profit - gross_loss
+                win_rate_pct = (wins / n_trades) * 100.0
+                sharpe = (net_profit / initial_balance) / (max_dd_pct / 100.0 + 0.01)
+                return {
+                    "netProfit": round(net_profit, 2),
+                    "winRate": round(win_rate_pct, 2),
+                    "maxDrawdownPct": round(max_dd_pct, 2),
+                    "sharpeRatio": round(sharpe, 2),
+                    "totalTrades": n_trades,
+                    "tradePnls": trade_pnls,
+                }
+
+            best_sharpe = -999.0
+            best_params = {}
+            best_report = {}
+            best_pnls = []
+            results = []
+            min_is_trades = 20 if len(is_df) >= 400 else 5
+
+            def _record_trial(conf: int, sl_m: float, tp_m: float, progress_pct: int) -> float:
+                nonlocal best_sharpe, best_params, best_report, best_pnls
+                is_res = _evaluate_slice(is_df, conf, sl_m, tp_m)
+                self.jobs[job_id]["progress"] = progress_pct
+                if not is_res or is_res["totalTrades"] < min_is_trades:
+                    return -10.0
+
+                oos_res = _evaluate_slice(oos_df, conf, sl_m, tp_m) if not oos_df.empty else None
+                # Score combiné IS + OOS (pénalise si l'OOS se dégrade fortement)
+                score = is_res["sharpeRatio"]
+                total_tr = is_res["totalTrades"]
+                all_pnls = list(is_res["tradePnls"])
+                if oos_res and oos_res["totalTrades"] >= 3:
+                    score = 0.5 * is_res["sharpeRatio"] + 0.5 * oos_res["sharpeRatio"]
+                    if oos_res["netProfit"] < 0 and is_res["netProfit"] > 0:
+                        score -= 1.0  # Pénalité anti-overfitting
+                    total_tr += oos_res["totalTrades"]
+                    all_pnls.extend(oos_res["tradePnls"])
+
+                row_out = {
+                    "confThreshold": conf,
+                    "slMult": sl_m,
+                    "tpMult": tp_m,
+                    "netProfit": is_res["netProfit"],
+                    "winRate": is_res["winRate"],
+                    "maxDrawdownPct": is_res["maxDrawdownPct"],
+                    "sharpeRatio": round(score, 2),
+                    "totalTrades": total_tr,
+                }
+                if oos_res:
+                    row_out["oosSharpe"] = oos_res["sharpeRatio"]
+                results.append(row_out)
+
+                if score > best_sharpe:
+                    best_sharpe = score
+                    best_params = {"confThreshold": conf, "slMult": sl_m, "tpMult": tp_m}
+                    best_pnls = all_pnls
+                    best_report = {
+                        "netProfit": is_res["netProfit"],
+                        "winRate": is_res["winRate"],
+                        "maxDrawdownPct": is_res["maxDrawdownPct"],
+                        "sharpeRatio": round(score, 2),
+                        "totalTrades": total_tr,
+                    }
+                    if oos_res:
+                        best_report["oosSharpe"] = oos_res["sharpeRatio"]
+                return score
+
+            try:
+                import optuna
+                optuna.logging.set_verbosity(optuna.logging.WARNING)
+                n_trials = 36
+                logging.info(f"[AutoOptimizer] Lancement Optuna TPE ({n_trials} essais WFO IS/OOS) sur {symbol}...")
+
+                def _opt_objective(trial):
+                    conf = trial.suggest_int("confThreshold", 55, 85, step=5)
+                    sl_m = trial.suggest_float("slMult", 1.0, 3.0, step=0.25)
+                    tp_min = round(max(1.5, sl_m * 1.2) * 4) / 4
+                    tp_m = trial.suggest_float("tpMult", tp_min, 4.0, step=0.25)
+                    prog = min(95, int(((trial.number + 1) / n_trials) * 95))
+                    return _record_trial(conf, sl_m, tp_m, prog)
+
+                study = optuna.create_study(
+                    direction="maximize",
+                    sampler=optuna.samplers.TPESampler(seed=42),
+                )
+                study.optimize(_opt_objective, n_trials=n_trials, show_progress_bar=False)
+            except ImportError:
+                conf_thresholds = [55, 60, 65, 70, 75, 80]
+                sl_multipliers = [1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
+                total_iterations = len(conf_thresholds) * len(sl_multipliers)
+                current_iter = 0
+                for conf in conf_thresholds:
+                    for sl_m in sl_multipliers:
+                        current_iter += 1
+                        prog = int((current_iter / total_iterations) * 95)
+                        _record_trial(conf, sl_m, round(sl_m * 1.5, 2), prog)
+
+            # Porte Monte Carlo (200 tirages) sur le meilleur jeu trouvé
+            if best_pnls and len(best_pnls) >= 5:
+                rng = np.random.default_rng(42)
+                arr = np.asarray(best_pnls, dtype=np.float64)
+                sampled = rng.choice(arr, size=(200, len(arr)), replace=True)
+                curves = float(initial_balance) + np.cumsum(sampled, axis=1)
+                curves = np.hstack([np.full((200, 1), float(initial_balance)), curves])
+                peaks = np.maximum.accumulate(curves, axis=1)
+                dds = np.where(peaks > 0, (peaks - curves) / peaks, 0.0).max(axis=1) * 100.0
+                best_report["mcDrawdownP95Pct"] = round(float(np.percentile(dds, 95)), 2)
+
+            results.sort(key=lambda r: r.get("sharpeRatio", -999), reverse=True)
 
             self.jobs[job_id]["status"] = "completed"
             self.jobs[job_id]["progress"] = 100

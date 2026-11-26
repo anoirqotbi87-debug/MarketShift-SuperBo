@@ -470,25 +470,75 @@ class MLTrainer:
             num_neg = np.sum(y_train == 0)
             scale_pos_weight = float(num_neg) / float(num_pos) if num_pos > 0 else 1.0
 
-            # 1. Grid Search XGBoost (Walk-Forward Optimization Anti-Overfitting)
-            logging.info("[MLTrainer] Lancement du Grid Search XGBoost avec TimeSeriesSplit (WFO)...")
-            param_grid = {
-                'n_estimators': [100, 200],
-                'max_depth': [3, 5],
-                'learning_rate': [0.05, 0.1]
-            }
+            # 1. Optimisation XGBoost (Optuna TPE sur TimeSeriesSplit purgé, fallback GridSearchCV)
             cv_gap = min(purge_gap, max(0, (len(X_train) // 5) - 1))
             tscv = TimeSeriesSplit(n_splits=3, gap=cv_gap) # WFO purgé anti look-ahead bias
-            xgb = XGBClassifier(
-                eval_metric='logloss', 
-                random_state=42,
-                scale_pos_weight=scale_pos_weight
-            )
-            grid_search = GridSearchCV(estimator=xgb, param_grid=param_grid, cv=tscv, scoring='accuracy', n_jobs=-1)
-            grid_search.fit(X_train_s, y_train)
-            
-            best_xgb = grid_search.best_estimator_
-            logging.info(f"[MLTrainer] Meilleurs paramètres XGBoost: {grid_search.best_params_}")
+
+            try:
+                import optuna
+                from sklearn.metrics import balanced_accuracy_score
+
+                optuna.logging.set_verbosity(optuna.logging.WARNING)
+                logging.info("[MLTrainer] Lancement de l'optimisation Optuna TPE (25 essais) avec TimeSeriesSplit purgé...")
+
+                def _xgb_objective(trial):
+                    params = {
+                        'n_estimators': trial.suggest_categorical('n_estimators', [100, 150, 200, 250]),
+                        'max_depth': trial.suggest_int('max_depth', 3, 6),
+                        'learning_rate': trial.suggest_float('learning_rate', 0.03, 0.15, log=True),
+                        'subsample': trial.suggest_float('subsample', 0.7, 1.0),
+                        'colsample_bytree': trial.suggest_float('colsample_bytree', 0.7, 1.0),
+                        'reg_alpha': trial.suggest_float('reg_alpha', 1e-3, 1.0, log=True),
+                        'reg_lambda': trial.suggest_float('reg_lambda', 0.5, 5.0, log=True),
+                    }
+                    fold_scores = []
+                    for tr_idx, val_idx in tscv.split(X_train_s):
+                        clf = XGBClassifier(
+                            **params,
+                            eval_metric='logloss',
+                            random_state=42,
+                            scale_pos_weight=scale_pos_weight,
+                            n_jobs=-1,
+                        )
+                        clf.fit(X_train_s[tr_idx], y_train[tr_idx])
+                        preds = clf.predict(X_train_s[val_idx])
+                        fold_scores.append(balanced_accuracy_score(y_train[val_idx], preds))
+                    return float(np.mean(fold_scores)) if fold_scores else 0.0
+
+                study = optuna.create_study(
+                    direction='maximize',
+                    sampler=optuna.samplers.TPESampler(seed=42),
+                )
+                study.optimize(_xgb_objective, n_trials=25, show_progress_bar=False)
+                best_params = dict(study.best_params)
+                best_xgb = XGBClassifier(
+                    **best_params,
+                    eval_metric='logloss',
+                    random_state=42,
+                    scale_pos_weight=scale_pos_weight,
+                    n_jobs=-1,
+                )
+                best_xgb.fit(X_train_s, y_train)
+                logging.info(
+                    f"[MLTrainer] Optuna TPE terminé (balanced_acc={study.best_value:.3f}) — "
+                    f"Meilleurs paramètres XGBoost: {best_params}"
+                )
+            except ImportError:
+                logging.info("[MLTrainer] Optuna absent — fallback GridSearchCV XGBoost avec TimeSeriesSplit (WFO)...")
+                param_grid = {
+                    'n_estimators': [100, 200],
+                    'max_depth': [3, 5],
+                    'learning_rate': [0.05, 0.1]
+                }
+                xgb = XGBClassifier(
+                    eval_metric='logloss',
+                    random_state=42,
+                    scale_pos_weight=scale_pos_weight
+                )
+                grid_search = GridSearchCV(estimator=xgb, param_grid=param_grid, cv=tscv, scoring='accuracy', n_jobs=-1)
+                grid_search.fit(X_train_s, y_train)
+                best_xgb = grid_search.best_estimator_
+                logging.info(f"[MLTrainer] Meilleurs paramètres XGBoost: {grid_search.best_params_}")
 
             # 2. Entraînement LSTM (PyTorch si disponible)
             lstm_model = None
