@@ -75,3 +75,47 @@ def test_engine_refresh_kelly_history_filters_out_magic0_deals():
     assert len(passed_deals) == 1
     assert passed_deals[0]["ticket"] == 2
     assert passed_deals[0]["magic"] == 100001
+
+
+def test_pretrade_validator_ignores_expired_consecutive_losses_older_than_cooldown():
+    from datetime import datetime, timedelta
+    db = _make_inmemory_db()
+    old_time = datetime.now() - timedelta(hours=3)
+    for i in range(3):
+        db.add(TradeRecord(
+            ticket=300 + i,
+            magic=100001,
+            symbol="EURJPYc",
+            profit=-2.0,
+            volume=0.01,
+            type="SELL",
+            close_time=old_time + timedelta(minutes=i),
+        ))
+    db.commit()
+
+    validator = PreTradeValidator(db_session=db)
+    validator._check_consecutive_losses()
+    assert validator._cooldown_until == 0.0
+
+
+def test_pretrade_validator_uses_remaining_cooldown_for_recent_losses():
+    from datetime import datetime, timedelta
+    db = _make_inmemory_db()
+    recent_time = datetime.now() - timedelta(minutes=20)
+    for i in range(3):
+        db.add(TradeRecord(
+            ticket=400 + i,
+            magic=100001,
+            symbol="USDCHFc",
+            profit=-2.0,
+            volume=0.01,
+            type="SELL",
+            close_time=recent_time,
+        ))
+    db.commit()
+
+    validator = PreTradeValidator(db_session=db)
+    validator._check_consecutive_losses()
+    remaining = validator._cooldown_until - time.time()
+    # 60 min - 20 min = ~40 min (2400s)
+    assert 2300.0 <= remaining <= 2450.0

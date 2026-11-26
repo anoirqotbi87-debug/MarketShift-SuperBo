@@ -1,5 +1,6 @@
 import time
 import logging
+from datetime import datetime
 from typing import Optional
 from core.interfaces import Signal, AccountInfo
 from infrastructure.config import Config
@@ -223,8 +224,24 @@ class PreTradeValidator:
                     return
                 all_losers = all(t.profit < 0 for t in recent_trades)
                 if all_losers:
+                    latest_close = getattr(recent_trades[0], "close_time", None)
+                    remaining_cooldown = float(self.COOLDOWN_SECONDS)
+                    if latest_close is not None:
+                        now_dt = datetime.now(latest_close.tzinfo) if getattr(latest_close, "tzinfo", None) is not None else datetime.now()
+                        age_sec = (now_dt - latest_close).total_seconds()
+                        if age_sec >= self.COOLDOWN_SECONDS:
+                            self._last_cooldown_trade_id = latest_id
+                            logging.info(
+                                f"[Validator] ℹ️ Série de {self.MAX_CONSECUTIVE_LOSSES} pertes déjà expirée "
+                                f"(il y a {int(age_sec // 60)} min >= {int(self.COOLDOWN_SECONDS // 60)} min) — pas de cooldown."
+                            )
+                            return
+                        remaining_cooldown = max(1.0, float(self.COOLDOWN_SECONDS) - max(0.0, age_sec))
                     self._last_cooldown_trade_id = latest_id
-                    logging.critical(f"[Validator] 📉 {self.MAX_CONSECUTIVE_LOSSES} pertes consécutives détectées. Activation du Cooldown pour 1 Heure.")
-                    self._cooldown_until = time.time() + self.COOLDOWN_SECONDS
+                    logging.critical(
+                        f"[Validator] 📉 {self.MAX_CONSECUTIVE_LOSSES} pertes consécutives détectées. "
+                        f"Activation du Cooldown pour {int(round(remaining_cooldown / 60))} min."
+                    )
+                    self._cooldown_until = time.time() + remaining_cooldown
         except Exception as e:
             logging.error(f"[Validator] Erreur lors de la vérification des pertes en BDD : {e}")
