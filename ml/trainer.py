@@ -326,7 +326,7 @@ class MLTrainer:
         test_start = train_end + effective_gap
         return slice(0, train_end), slice(test_start, n_samples)
 
-    def _build_features(self, df: 'pd.DataFrame') -> 'pd.DataFrame':
+    def _build_features(self, df: 'pd.DataFrame', drop_ambiguous_labels: bool = False) -> 'pd.DataFrame':
         """
         Construit les features à partir des données OHLCV.
         """
@@ -402,24 +402,51 @@ class MLTrainer:
         df['bb_width'] = ((rolling_std * 4) / df['close']).fillna(0)
 
         # -------------------------------------------------------------
-        # Labeling : Simulation "Virtual Order" (Path Dependency Aware)
+        # Labeling : Triple-Barrier Symétrique First-Touch (BUY=1 / SELL=0)
         # -------------------------------------------------------------
-        # Calcul du min/max futur sur la fenêtre de N bougies
-        future_max = df['high'].rolling(self.PREDICTION_HORIZON).max().shift(-self.PREDICTION_HORIZON)
-        future_min = df['low'].rolling(self.PREDICTION_HORIZON).min().shift(-self.PREDICTION_HORIZON)
+        atr_val = tr.rolling(14).mean().replace(0, 1e-9).bfill().values
+        closes = df['close'].values.astype(np.float64)
+        highs = df['high'].values.astype(np.float64)
+        lows = df['low'].values.astype(np.float64)
+        h = int(self.PREDICTION_HORIZON)
+        n_rows = len(df)
+        labels = np.full(n_rows, np.nan if drop_ambiguous_labels else 0.0, dtype=np.float64)
 
-        # Calcul dynamique du SL (1.5 ATR) et TP (2.0 ATR)
-        atr_val = tr.rolling(14).mean().replace(0, 1e-9)
-        virtual_sl = df['close'] - (1.5 * atr_val)
-        virtual_tp = df['close'] + (2.0 * atr_val)
+        if n_rows > h:
+            win_h = np.lib.stride_tricks.sliding_window_view(highs[1:], window_shape=h)
+            win_l = np.lib.stride_tricks.sliding_window_view(lows[1:], window_shape=h)
+            c0 = closes[: n_rows - h, None]
+            a0 = atr_val[: n_rows - h, None]
 
-        # Label 1 (Gagnant) : Le TP est touché, ET le SL n'est jamais touché dans la fenêtre
-        df['label'] = ((future_max >= virtual_tp) & (future_min > virtual_sl)).astype(int)
+            buy_tp_hit = win_h >= (c0 + 2.0 * a0)
+            buy_sl_hit = win_l <= (c0 - 1.5 * a0)
+            buy_tp_idx = np.where(buy_tp_hit.any(axis=1), buy_tp_hit.argmax(axis=1), h + 1)
+            buy_sl_idx = np.where(buy_sl_hit.any(axis=1), buy_sl_hit.argmax(axis=1), h + 1)
+            buy_win = (buy_tp_idx < h + 1) & (buy_tp_idx < buy_sl_idx)
+
+            sell_tp_hit = win_l <= (c0 - 2.0 * a0)
+            sell_sl_hit = win_h >= (c0 + 1.5 * a0)
+            sell_tp_idx = np.where(sell_tp_hit.any(axis=1), sell_tp_hit.argmax(axis=1), h + 1)
+            sell_sl_idx = np.where(sell_sl_hit.any(axis=1), sell_sl_hit.argmax(axis=1), h + 1)
+            sell_win = (sell_tp_idx < h + 1) & (sell_tp_idx < sell_sl_idx)
+
+            clean_buy = buy_win & ~sell_win
+            clean_sell = sell_win & ~buy_win
+            sub_labels = np.full(n_rows - h, np.nan if drop_ambiguous_labels else 0.0, dtype=np.float64)
+            sub_labels[clean_buy] = 1.0
+            sub_labels[clean_sell] = 0.0
+            labels[: n_rows - h] = sub_labels
+
+        df['label'] = labels
 
         # Conservé pour analyse (compatibilité)
         df['future_ret'] = df['close'].shift(-self.PREDICTION_HORIZON) / df['close'] - 1
 
-        return df.dropna()
+        out = df.dropna()
+        if not out.empty:
+            out = out.copy()
+            out['label'] = out['label'].astype(int)
+        return out
 
     def train(self, df: 'pd.DataFrame') -> bool:
         """
@@ -430,7 +457,7 @@ class MLTrainer:
             return False
 
         try:
-            processed = self._build_features(df)
+            processed = self._build_features(df, drop_ambiguous_labels=True)
 
             min_samples = getattr(Config, 'ML_MIN_SAMPLES', 10000)
             if len(processed) < min_samples:
