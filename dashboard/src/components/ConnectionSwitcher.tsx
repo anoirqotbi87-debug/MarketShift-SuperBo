@@ -26,6 +26,15 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
     setApiKeyInput(getApiKey());
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   const applyProfile = (p: ConnectionProfile) => {
     setConnection(p);
     setProfile(p);
@@ -61,7 +70,7 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
       {open && (
         <>
           <div className="fixed inset-0 z-40 bg-black/60 sm:bg-transparent" onClick={() => setOpen(false)} />
-          <div className="fixed inset-x-3 top-16 z-50 max-h-[82vh] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:max-h-none sm:w-80 sm:overflow-visible">
+          <div className="fixed inset-x-3 top-16 z-50 max-h-[82vh] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl sm:fixed sm:inset-x-auto sm:right-4 sm:top-14 sm:max-h-[85vh] sm:w-80">
             <div className="mb-1 flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
                 Connexion hybride
@@ -69,7 +78,7 @@ export default function ConnectionSwitcher({ connected, onReconnect }: Connectio
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 sm:hidden"
+                className="rounded px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                 aria-label="Fermer"
               >
                 ✕

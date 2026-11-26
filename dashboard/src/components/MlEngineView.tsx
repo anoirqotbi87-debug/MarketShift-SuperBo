@@ -28,7 +28,7 @@ import {
   fetchPredict,
   retrainMlModel,
 } from "@/lib/api";
-import type { MlLatencyPoint, MlStatus, PredictResponse } from "@/types/trading";
+import type { MlLatencyPoint, MlStats, MlStatus, PredictResponse } from "@/types/trading";
 
 const SYMBOLS = [
   "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
@@ -43,7 +43,7 @@ const ARCHITECTURES = [
 ];
 
 /** Vue ML Engine — statut du modèle, latence, prédictions, feature importance. */
-export default function MlEngineView() {
+export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
   const [status, setStatus] = useState<MlStatus | null>(null);
   const [latency, setLatency] = useState<MlLatencyPoint | null>(null);
   const [latencyHistory, setLatencyHistory] = useState<MlLatencyPoint[]>([]);
@@ -120,9 +120,11 @@ export default function MlEngineView() {
     if (s) setStatus(s);
   };
 
-  const accPct = ((status?.accuracy ?? 0) * 100).toFixed(1);
-  const threshPct = ((status?.confidenceThreshold ?? 0.58) * 100).toFixed(0);
-  const features = normalizeFeatures(status?.featureImportances).slice(0, 8);
+  const effectiveStatus: (MlStats & Partial<MlStatus>) | null =
+    status ?? (wsMl && (wsMl.trained || wsMl.sampleCount > 0) ? wsMl : null);
+  const accPct = ((effectiveStatus?.accuracy ?? 0) * 100).toFixed(1);
+  const threshPct = ((effectiveStatus?.confidenceThreshold ?? 0.58) * 100).toFixed(0);
+  const features = normalizeFeatures(effectiveStatus?.featureImportances).slice(0, 8);
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -136,17 +138,17 @@ export default function MlEngineView() {
             </h3>
             <span
               className={`ml-auto rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
-                status?.trained ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400"
+                effectiveStatus?.trained ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400"
               }`}
             >
-              {status?.trained ? "ENTRAÎNÉ" : "NON ENTRAÎNÉ"}
+              {effectiveStatus?.trained ? "ENTRAÎNÉ" : "NON ENTRAÎNÉ"}
             </span>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <Stat label="Accuracy" value={`${accPct}%`} accent="text-emerald-400" />
-            <Stat label="Échantillons" value={String(status?.sampleCount ?? 0)} />
-            <Stat label="Dernier entraînement" value={status?.lastTrained || "—"} small />
+            <Stat label="Échantillons" value={String(effectiveStatus?.sampleCount ?? 0)} />
+            <Stat label="Dernier entraînement" value={effectiveStatus?.lastTrained || "—"} small />
             <Stat label="Seuil confiance" value={`${threshPct}%`} accent="text-cyan-400" />
           </div>
 
@@ -203,6 +205,8 @@ export default function MlEngineView() {
             <button
               onClick={() => runPredict(symbol)}
               disabled={predicting}
+              aria-label="Lancer la prédiction"
+              title="Lancer la prédiction"
               className="rounded-md bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
             >
               {predicting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}

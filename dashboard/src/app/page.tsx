@@ -227,7 +227,7 @@ export default function DashboardPage() {
               />
             )}
 
-            {view === "ml" && <MlEngineView />}
+            {view === "ml" && <MlEngineView wsMl={snapshot.ml} />}
 
             {view === "mt5" && (
               <div className="space-y-4">

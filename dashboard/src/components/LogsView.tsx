@@ -13,6 +13,9 @@ interface LogsViewProps {
   logs: EngineLog[];
 }
 
+const getLogTime = (log: EngineLog): string =>
+  (log as { timestamp?: string; time?: string }).timestamp || log.time || "—";
+
 /** Vue terminal — journal complet filtrable avec buffer glissant consolidé (jusqu'à 200 logs). */
 export default function LogsView({ logs }: LogsViewProps) {
   const [filter, setFilter] = useState<FilterKey>("ALL");
@@ -26,7 +29,7 @@ export default function LogsView({ logs }: LogsViewProps) {
       if (!cancelled && res.length > 0) {
         setBuffer((prev) => {
           const map = new Map<string, EngineLog>();
-          [...res, ...prev].forEach((l) => map.set(`${l.time}-${l.message}`, l));
+          [...res, ...prev].forEach((l) => map.set(`${getLogTime(l)}-${l.message}`, l));
           return Array.from(map.values()).slice(-200);
         });
       }
@@ -41,7 +44,7 @@ export default function LogsView({ logs }: LogsViewProps) {
     if (logs.length === 0) return;
     setBuffer((prev) => {
       const map = new Map<string, EngineLog>();
-      [...prev, ...logs].forEach((l) => map.set(`${l.time}-${l.message}`, l));
+      [...prev, ...logs].forEach((l) => map.set(`${getLogTime(l)}-${l.message}`, l));
       return Array.from(map.values()).slice(-200);
     });
   }, [logs]);
@@ -105,12 +108,14 @@ export default function LogsView({ logs }: LogsViewProps) {
         {filtered.length === 0 && (
           <p className="mt-8 text-center text-zinc-600">Aucune entrée ne correspond.</p>
         )}
-        {filtered.map((log, i) => (
+        {filtered.map((log, i) => {
+          const ts = getLogTime(log);
+          return (
           <div
-            key={`${log.time}-${i}`}
+            key={`${ts}-${i}`}
             className="rounded-md border border-zinc-800/40 bg-zinc-900/30 px-2 py-1"
           >
-            <span className="text-zinc-600">[{log.time}]</span>{" "}
+            <span className="text-zinc-600">[{ts}]</span>{" "}
             <span
               className={
                 log.level === "ERROR"
@@ -126,7 +131,8 @@ export default function LogsView({ logs }: LogsViewProps) {
             </span>{" "}
             <span className="text-zinc-300">{log.message}</span>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

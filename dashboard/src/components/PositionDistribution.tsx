@@ -85,7 +85,7 @@ export default function PositionDistribution({ snapshot }: PositionDistributionP
             {d.name} · {d.count} pos · {(d.value ?? 0).toFixed(2)} lots
             <span className={(d.pnl ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"}>
               {(d.pnl ?? 0) >= 0 ? "+" : ""}
-              ${(d.pnl ?? 0).toFixed(2)}
+              {(d.pnl ?? 0).toFixed(2)} {snapshot.account?.currency || "USD"}
             </span>
           </span>
         ))}

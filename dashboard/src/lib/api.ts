@@ -435,6 +435,7 @@ export async function runBacktest(params: {
       method: "POST",
       headers: key ? { "X-API-Key": key } : {},
       body: form,
+      signal: AbortSignal.timeout(15000),
     });
     if (res.status === 401 || res.status === 403) {
       setAuthErrorStatus(res.status);
