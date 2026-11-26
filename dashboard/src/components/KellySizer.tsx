@@ -35,7 +35,7 @@ export default function KellySizer({ snapshot }: KellySizerProps) {
 
   const size = useMemo<KellyPositionSize | null>(() => {
     const balance = snapshot.account?.balance || 10000;
-    const kellyPct = (kelly?.kellyPct ?? 0) || 25;
+    const kellyPct = kelly ? (kelly.kellyPct ?? 0) : 25;
 
     // Hypothèse pip value standard pour les paires forexs (approx).
     const pipValPerLot = symbol.startsWith("GOLD") || symbol.startsWith("XAU") || symbol.startsWith("BTC") ? 1 : 8;
@@ -56,7 +56,7 @@ export default function KellySizer({ snapshot }: KellySizerProps) {
 
   const currency = snapshot.account?.currency || "USD";
   const symbolList = snapshot.activeSymbols?.length ? snapshot.activeSymbols : snapshot.availableSymbols?.length ? snapshot.availableSymbols : SYMBOLS;
-  const maxRisk = kelly ? Math.max(1, Math.min(5, kelly.kellyPct / 5)) : 1.5;
+  const maxRisk = kelly ? Math.max(0.5, Math.min(3, (kelly.kellyPct ?? 0) / 5)) : 1.5;
 
   return (
     <div className="card p-4">

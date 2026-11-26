@@ -32,18 +32,18 @@ class DynamicTrailingStop:
         profit_pips = (current_price - open_price) if direction == 'BUY' else (open_price - current_price)
         
         # --- INSTITUTIONAL BREAK-EVEN ---
-        # Ne sécuriser le trade qu'à 75% du chemin vers le TP (ou 2.5 ATR sans TP),
-        # avec un verrouillage réel (+0.5 ATR) au lieu d'un micro-gain à +0.1 ATR.
+        # Ne sécuriser le trade qu'à 85% du chemin vers le TP (ou 2.5 ATR sans TP),
+        # afin d'éviter de couper trop tôt les gagnants sur le bruit M5.
         is_breakeven_ready = False
         if tp_price > 0:
             tp_distance = abs(tp_price - open_price)
-            if profit_pips >= (tp_distance * 0.75):
+            if profit_pips >= (tp_distance * 0.85):
                 is_breakeven_ready = True
         elif profit_pips >= (atr_value * 2.5):
             is_breakeven_ready = True
             
-        # 1. Activation Threshold (Patience — laisser les gagnants respirer au-delà de 2.2 ATR)
-        if profit_pips < (atr_value * 2.2) and not is_breakeven_ready:
+        # 1. Activation Threshold (Patience — laisser les gagnants respirer jusqu'à 2.4 ATR)
+        if profit_pips < (atr_value * 2.4) and not is_breakeven_ready:
             return None
             
         # 2. Détermination de la distance d'élastique

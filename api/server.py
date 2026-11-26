@@ -2254,6 +2254,12 @@ def update_settings(payload: SettingsPayload, api_key: str = Depends(verify_api_
     if payload.risk_percent is not None:
         _runtime_settings.risk_percent = payload.risk_percent
 
+    if payload.ml_confidence_threshold is not None:
+        _runtime_settings.ml_confidence_threshold = payload.ml_confidence_threshold
+        Config.ML_CONFIDENCE_THRESHOLD = payload.ml_confidence_threshold
+        if _engine and hasattr(_engine, "ml_predictor") and _engine.ml_predictor:
+            _engine.ml_predictor.set_confidence_threshold(payload.ml_confidence_threshold)
+
     if payload.trailing_stop_active is not None:
         _runtime_settings.trailing_stop_active = payload.trailing_stop_active
 

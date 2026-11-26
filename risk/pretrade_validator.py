@@ -66,7 +66,8 @@ class PreTradeValidator:
                             execution_metrics.record_pretrade_rejection("CORRELATION_DOUBLE_EXPOSURE")
                             return False
 
-        # 1. Vérification du Cooldown (Revenge Trading)
+        # 1. Vérification du Cooldown (Revenge Trading) — évaluer avant d'accepter le 4e signal
+        self._check_consecutive_losses()
         if time.time() < self._cooldown_until:
             remaining = int((self._cooldown_until - time.time()) / 60)
             logging.warning(f"[Validator] 🚫 Rejet: Bot en Cooldown (Revenge Trading Protection). Attente: {remaining} min.")
@@ -185,8 +186,12 @@ class PreTradeValidator:
             # Récupérer les X derniers trades fermés
             recent_trades = self.db.query(TradeRecord).order_by(TradeRecord.id.desc()).limit(self.MAX_CONSECUTIVE_LOSSES).all()
             if len(recent_trades) == self.MAX_CONSECUTIVE_LOSSES:
+                latest_id = getattr(recent_trades[0], "id", None)
+                if latest_id is not None and latest_id == getattr(self, "_last_cooldown_trade_id", None):
+                    return
                 all_losers = all(t.profit < 0 for t in recent_trades)
                 if all_losers:
+                    self._last_cooldown_trade_id = latest_id
                     logging.critical(f"[Validator] 📉 {self.MAX_CONSECUTIVE_LOSSES} pertes consécutives détectées. Activation du Cooldown pour 1 Heure.")
                     self._cooldown_until = time.time() + self.COOLDOWN_SECONDS
         except Exception as e:

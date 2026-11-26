@@ -445,7 +445,7 @@ export default function ConfigPanel() {
               label="Risque par trade (risk_percent)"
               value={settings.risk_percent}
               min={0.005}
-              max={0.05}
+              max={0.03}
               step={0.005}
               suffix="%"
               onChange={(v) => setSettings({ ...settings, risk_percent: v })}
