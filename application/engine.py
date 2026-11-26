@@ -726,8 +726,18 @@ class Engine:
             if self.mtf_enabled and df_htf is not None and not df_htf.empty and hasattr(strategy, 'update_htf_data'):
                 strategy.update_htf_data(df_htf)
 
-        # 3. Signal technique via l'Aggregator
-        signal: Optional[Signal] = self._symbol_aggregators[symbol].aggregate(symbol)
+        # 3. Détection de régime + Signal technique via l'Aggregator
+        from ml.regime_detector import detect_market_regime
+        regime_state = detect_market_regime(df)
+        if not hasattr(self, "_recent_returns_cache"):
+            self._recent_returns_cache: Dict[str, np.ndarray] = {}
+        try:
+            _rets = df["close"].astype(float).pct_change().dropna().tail(60).to_numpy()
+            if len(_rets) >= 20:
+                self._recent_returns_cache[canonical_symbol] = _rets
+        except Exception:
+            pass
+        signal: Optional[Signal] = self._symbol_aggregators[symbol].aggregate(symbol, regime=regime_state.regime)
 
         self.latest_signals[symbol] = signal
         if not signal:
@@ -1059,6 +1069,55 @@ class Engine:
                 )
                 execution_metrics.record_pretrade_rejection("EXCESSIVE_RISK_PER_TRADE")
                 return
+
+            # 7.3 Plafond de chaleur portefeuille (Total Open SL Risk <= 3.5% équité)
+            if account_equity >= 100.0 and self.state_manager.positions:
+                open_heat = 0.0
+                for op in self.state_manager.positions:
+                    op_canon = Config.canonicalize_symbol(getattr(op, "symbol", ""))
+                    op_pip = StrategyBase.get_pip_size(op_canon)
+                    op_sl = float(getattr(op, "sl", 0.0) or 0.0)
+                    op_open = float(getattr(op, "open_price", 0.0) or 0.0)
+                    op_vol = float(getattr(op, "volume", 0.0) or 0.0)
+                    if op_sl > 0 and op_open > 0 and op_pip > 0:
+                        open_heat += (abs(op_open - op_sl) / op_pip) * pip_val * op_vol
+                    else:
+                        open_heat += account_equity * 0.01
+                max_heat = account_equity * 0.035
+                if (open_heat + est_risk) > max_heat:
+                    logging.warning(
+                        f"[Engine] 🛡️ Rejet Chaleur Portefeuille : risque ouvert ({open_heat:.2f}$) + "
+                        f"nouveau ({est_risk:.2f}$) > {max_heat:.2f}$ (3.5% équité)."
+                    )
+                    execution_metrics.record_pretrade_rejection("PORTFOLIO_HEAT_LIMIT")
+                    return
+
+        # 7.4 Corrélation empirique glissante (60 bougies) vs positions ouvertes
+        _cand_rets = getattr(self, "_recent_returns_cache", {}).get(canonical_symbol)
+        if _cand_rets is not None and self.state_manager.positions:
+            _sig_buy = validated_signal.direction == OrderType.BUY
+            for op in self.state_manager.positions:
+                op_canon = Config.canonicalize_symbol(getattr(op, "symbol", ""))
+                if op_canon == canonical_symbol:
+                    continue
+                _op_rets = self._recent_returns_cache.get(op_canon)
+                if _op_rets is None:
+                    continue
+                _n = min(len(_cand_rets), len(_op_rets))
+                if _n >= 20:
+                    try:
+                        _corr = float(np.corrcoef(_cand_rets[-_n:], _op_rets[-_n:])[0, 1])
+                        _op_buy = getattr(getattr(op, "type", None), "name", "BUY") == "BUY"
+                        _eff_corr = _corr if (_sig_buy == _op_buy) else -_corr
+                        if math.isfinite(_eff_corr) and _eff_corr > 0.70:
+                            logging.warning(
+                                f"[Engine] 🛡️ Rejet Corrélation Empirique : {symbol} corrélé à {_eff_corr:.2f} "
+                                f"avec {op.symbol} (> 0.70)."
+                            )
+                            execution_metrics.record_pretrade_rejection("EMPIRICAL_CORRELATION_HIGH")
+                            return
+                    except Exception:
+                        pass
 
         logging.warning(
             f"[Engine] 🚀 EXÉCUTION {validated_signal.direction.name} {volume} lots "
@@ -1649,6 +1708,31 @@ class Engine:
             else:
                 # Proxy de secours si l'ATR réel n'est pas dispo
                 atr_value = 20.0 * pip_size * multiplier
+
+            # --- Scale-Out 50% à +1.0 ATR (1R) + Breakeven frais couverts ---
+            if not hasattr(self, "_partial_tp_tickets"):
+                self._partial_tp_tickets: set = set()
+            profit_dist = (p.current_price - p.open_price) if p.type.name == "BUY" else (p.open_price - p.current_price)
+            if p.ticket not in self._partial_tp_tickets and profit_dist >= atr_value and getattr(p, "volume", 0.0) >= 0.02:
+                half_vol = round(p.volume / 2.0, 2)
+                if half_vol >= 0.01 and (p.volume - half_vol) >= 0.01:
+                    with self._order_dispatch_lock:
+                        if (
+                            getattr(self, "is_ready", False)
+                            and not self.state_manager.is_paused
+                            and not self.kill_switch.is_triggered
+                            and not getattr(self, "_broker_transitioning", False)
+                        ):
+                            if self.connector.partial_close_position(p.ticket, half_vol):
+                                self._partial_tp_tickets.add(p.ticket)
+                                be_sl = p.open_price + (0.1 * atr_value) if p.type.name == "BUY" else p.open_price - (0.1 * atr_value)
+                                if (p.type.name == "BUY" and be_sl > p.sl) or (p.type.name == "SELL" and be_sl < p.sl):
+                                    self.connector.modify_position(p.ticket, p.symbol, be_sl)
+                                    p.sl = be_sl
+                                logging.info(
+                                    f"[Engine] 💰 Scale-Out 50% ({half_vol} lots) exécuté à +1R sur {p.symbol} "
+                                    f"(Ticket {p.ticket}) + Breakeven {be_sl:.5f}"
+                                )
 
             new_sl = self.dynamic_ts.calculate_new_stop(
                 current_price=p.current_price,

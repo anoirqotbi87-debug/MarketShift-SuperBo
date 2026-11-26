@@ -73,13 +73,17 @@ class SignalAggregator:
             }
         return snapshot
 
-    def aggregate(self, symbol: str) -> Optional[Signal]:
+    def aggregate(self, symbol: str, regime: Optional[str] = None) -> Optional[Signal]:
         """Fusionne les signaux de toutes les stratégies en un seul (Advisory Mode)."""
+        from ml.regime_detector import get_regime_weight_multiplier
         signals = []
         for strategy in self.strategies:
             sig = strategy.analyze(symbol)
             if sig:
-                signals.append((sig, self.get_effective_weight(strategy)))
+                w = self.get_effective_weight(strategy)
+                if regime:
+                    w = round(w * get_regime_weight_multiplier(strategy.name, regime), 4)
+                signals.append((sig, w))
 
         if not signals:
             return None

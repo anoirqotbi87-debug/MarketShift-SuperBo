@@ -99,6 +99,9 @@ class SurveillanceAgent:
         # Ancrage HMAC périodique du journal d'audit (R-02, fail-safe non bloquant)
         self._last_anchor_ts: float = 0.0
         self.anchor_interval_seconds: float = 3600.0
+        # Monitoring Concept Drift (PSI) toutes les 30 minutes
+        self._last_drift_check_ts: float = 0.0
+        self.drift_check_interval_seconds: float = 1800.0
 
         logging.info("[SurveillanceAgent] Initialisé. Prêt à surveiller l'Engine.")
 
@@ -125,6 +128,7 @@ class SurveillanceAgent:
                     break
 
                 # Vérification du Drawdown global (Circuit Breaker) uniquement si Kill Switch inactif
+                self._check_model_drift()
                 if self.kill_switch.is_triggered:
                     if not getattr(self, "_kill_switch_logged", False):
                         logging.critical("[SurveillanceAgent] 🛡️ Kill Switch actif — Engine confiné en attente de réarmement manuel.")
@@ -189,6 +193,47 @@ class SurveillanceAgent:
             self._last_anchor_ts = now_mono
             logging.warning(f"[SurveillanceAgent] Échec non bloquant de l'ancrage HMAC d'audit : {exc}")
             return None
+
+    def _check_model_drift(self) -> None:
+        """Vérifie périodiquement le PSI des features live par rapport à model_meta.json."""
+        now_mono = time.monotonic()
+        if (now_mono - getattr(self, "_last_drift_check_ts", 0.0)) < self.drift_check_interval_seconds:
+            return
+        self._last_drift_check_ts = now_mono
+        try:
+            import json
+            import os
+            meta_path = os.path.join("models", "model_meta.json")
+            if not os.path.exists(meta_path):
+                return
+            with open(meta_path, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            quantiles = meta.get("feature_quantiles")
+            if not quantiles or not getattr(self.engine, "symbols", None):
+                return
+            sym = self.engine.symbols[0]
+            df = self.engine.connector.get_historical_data(sym, 5, 120)
+            if df is None or len(df) < 40:
+                return
+            trainer = getattr(self.engine, "ml_trainer", None)
+            if trainer is None:
+                return
+            proc = trainer._build_features(df)
+            if proc is None or len(proc) < 10:
+                return
+            live_mat = proc[trainer.FEATURE_COLUMNS].to_numpy()
+            from ml.drift_monitor import compute_psi
+            psi_map = compute_psi(quantiles, live_mat, trainer.FEATURE_COLUMNS)
+            if not psi_map:
+                return
+            max_feat, max_psi = max(psi_map.items(), key=lambda kv: kv[1])
+            if max_psi > 0.25:
+                logging.warning(
+                    f"[SurveillanceAgent] ⚠️ Concept Drift détecté ({sym}) : "
+                    f"PSI max={max_psi:.3f} sur '{max_feat}' (> 0.25)."
+                )
+        except Exception as exc:
+            logging.debug(f"[SurveillanceAgent] Drift check ignoré : {exc}")
 
     def _run_weekend_wfo(self):
         """Lance l'optimisation WFO le samedi."""

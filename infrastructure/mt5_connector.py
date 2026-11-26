@@ -464,6 +464,14 @@ class MT5Connector(IBrokerConnector):
         return {"ticket": result.order, "price": result.price, "volume": result.volume, "status": "CONFIRMED"}
 
     def close_position(self, ticket: int) -> bool:
+        return self._send_close_deal(ticket, close_volume=None)
+
+    def partial_close_position(self, ticket: int, volume: float) -> bool:
+        if volume <= 0:
+            return False
+        return self._send_close_deal(ticket, close_volume=round(float(volume), 2))
+
+    def _send_close_deal(self, ticket: int, close_volume: Optional[float] = None) -> bool:
         if getattr(self, "read_only", False):
             raise PermissionError("Mode passif strict : toute émission/modification d'ordre est interdite")
         if not self.connected: return False
@@ -475,6 +483,9 @@ class MT5Connector(IBrokerConnector):
                 return False
                 
             pos = position[0]
+            target_vol = float(pos.volume) if close_volume is None else min(float(close_volume), float(pos.volume))
+            if target_vol <= 0:
+                return False
             order_type = mt5.ORDER_TYPE_SELL if pos.type == mt5.POSITION_TYPE_BUY else mt5.ORDER_TYPE_BUY
             tick = mt5.symbol_info_tick(pos.symbol)
             if tick is None:
@@ -485,13 +496,13 @@ class MT5Connector(IBrokerConnector):
         request = {
             "action": mt5.TRADE_ACTION_DEAL,
             "symbol": pos.symbol,
-            "volume": pos.volume,
+            "volume": target_vol,
             "type": order_type,
             "position": ticket,
             "price": price,
             "deviation": 20,
             "magic": pos.magic,
-            "comment": "MarketShift Close",
+            "comment": "MarketShift Partial" if close_volume is not None else "MarketShift Close",
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": mt5.ORDER_FILLING_IOC,
         }

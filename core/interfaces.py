@@ -130,6 +130,10 @@ class IBrokerConnector(ABC):
     def close_position(self, ticket: int) -> bool:
         pass
 
+    def partial_close_position(self, ticket: int, volume: float) -> bool:
+        """Clôture partielle d'une position (Scale-Out). Retourne False si non supporté."""
+        return False
+
     @abstractmethod
     def modify_position(self, ticket: int, symbol: str, new_sl: float) -> bool:
         pass

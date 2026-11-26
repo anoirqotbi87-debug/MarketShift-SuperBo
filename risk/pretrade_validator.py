@@ -114,6 +114,32 @@ class PreTradeValidator:
             execution_metrics.record_pretrade_rejection("HIGH_SPREAD")
             return False
 
+        # 3.1 Protection Rollover Dead-Zone (21:55–22:15 UTC hors crypto)
+        if not any(c in sym_canonical for c in ("BTC", "ETH", "SOL")):
+            from datetime import datetime, timezone
+            utc_now = datetime.now(timezone.utc)
+            utc_minutes = utc_now.hour * 60 + utc_now.minute
+            if (21 * 60 + 55) <= utc_minutes <= (22 * 60 + 15):
+                logging.warning(
+                    f"[Validator] 🚫 Rejet: Rollover Dead-Zone UTC ({utc_now:%H:%M} UTC) sur {signal.symbol}."
+                )
+                execution_metrics.record_pretrade_rejection("ROLLOVER_DEAD_ZONE")
+                return False
+
+        # 3.2 Ratio Spread / ATR (coût d'exécution max 15% de l'ATR)
+        sig_atr = getattr(signal, "atr", None)
+        if sig_atr and sig_atr > 0:
+            from strategies.base import StrategyBase
+            pip_sz = StrategyBase.get_pip_size(sym_canonical)
+            atr_pips = float(sig_atr) / pip_sz if pip_sz > 0 else 0.0
+            if atr_pips > 0 and (current_spread_pips / atr_pips) > 0.15:
+                logging.warning(
+                    f"[Validator] 🚫 Rejet: Coût Spread/ATR excessif sur {signal.symbol} "
+                    f"({current_spread_pips:.1f}p / {atr_pips:.1f}p = {current_spread_pips/atr_pips:.0%} > 15%)."
+                )
+                execution_metrics.record_pretrade_rejection("EXCESSIVE_SPREAD_TO_ATR")
+                return False
+
         # 4. Confiance ML (priorité à signal.metadata['ml_confidence'] issu de MLPredictor)
         ml_threshold = Config.get_symbol_ml_confidence(signal.symbol)
         raw_ml_conf = (

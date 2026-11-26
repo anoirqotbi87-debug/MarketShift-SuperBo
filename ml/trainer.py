@@ -647,6 +647,7 @@ class MLTrainer:
                     torch.save(lstm_model.state_dict(), os.path.join(MODEL_DIR, "lstm_model.pt"))
                 
                 import json
+                from ml.drift_monitor import compute_feature_quantiles
                 meta = {
                     "accuracy": float(accuracy),
                     "balanced_accuracy": float(bal_accuracy),
@@ -656,7 +657,8 @@ class MLTrainer:
                     "last_trained": self._last_trained,
                     "confusion_matrix": cm,
                     "min_accuracy_threshold": float(min_accuracy),
-                    "symbols": getattr(self, '_symbols', [])
+                    "symbols": getattr(self, '_symbols', []),
+                    "feature_quantiles": compute_feature_quantiles(X_train, self.FEATURE_COLUMNS),
                 }
                 with open(os.path.join(MODEL_DIR, "model_meta.json"), 'w') as f:
                     json.dump(meta, f, indent=2)
