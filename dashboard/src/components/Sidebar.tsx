@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import {
   Activity,
   BarChart3,
@@ -50,7 +51,7 @@ const NAV_ITEMS: Array<{ id: DashboardView; label: string; icon: typeof Activity
   { id: "guide", label: "Mode Opératoire", icon: BookOpen },
 ];
 
-export default function Sidebar({
+const Sidebar = memo(function Sidebar({
   view,
   onSelect,
   collapsed,
@@ -167,4 +168,6 @@ export default function Sidebar({
       {sidebarInner}
     </aside>
   );
-}
+});
+
+export default Sidebar;
