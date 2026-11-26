@@ -1419,7 +1419,8 @@ class Engine:
 
             if closed != self._closed_trades_cache:
                 self._closed_trades_cache = closed
-                self.position_sizer.update_history(closed)
+                bot_closed = [c for c in closed if int(c.get('magic') or 0) != 0]
+                self.position_sizer.update_history(bot_closed)
                 
                 # Persistance en Base de Données SQLite
                 if self.db:

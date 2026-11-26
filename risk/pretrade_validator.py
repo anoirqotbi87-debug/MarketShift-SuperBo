@@ -210,7 +210,13 @@ class PreTradeValidator:
             
         try:
             # Récupérer les X derniers trades fermés
-            recent_trades = self.db.query(TradeRecord).order_by(TradeRecord.id.desc()).limit(self.MAX_CONSECUTIVE_LOSSES).all()
+            recent_trades = (
+                self.db.query(TradeRecord)
+                .filter(TradeRecord.magic.isnot(None), TradeRecord.magic != 0)
+                .order_by(TradeRecord.id.desc())
+                .limit(self.MAX_CONSECUTIVE_LOSSES)
+                .all()
+            )
             if len(recent_trades) == self.MAX_CONSECUTIVE_LOSSES:
                 latest_id = getattr(recent_trades[0], "id", None)
                 if latest_id is not None and latest_id == getattr(self, "_last_cooldown_trade_id", None):
