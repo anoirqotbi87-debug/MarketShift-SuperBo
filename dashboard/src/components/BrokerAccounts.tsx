@@ -465,6 +465,7 @@ function AccountCardView({
         <button
           onClick={onDelete}
           title="Supprimer ce compte"
+          aria-label="Supprimer ce compte"
           className="inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-400 transition hover:border-rose-900 hover:bg-rose-950/40 hover:text-rose-400"
         >
           <Trash2 className="h-3.5 w-3.5" />

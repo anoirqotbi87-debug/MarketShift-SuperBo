@@ -79,7 +79,7 @@ const Header = memo(function Header({
         : (account?.server || "—");
 
   return (
-    <header className="card relative z-40 flex flex-col gap-2 px-4 py-2.5">
+    <header className="card relative z-[60] flex flex-col gap-2 px-4 py-2.5">
       {/* Ligne 1 : Marque + Commandes critiques (toujours visibles sans débordement) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-3">

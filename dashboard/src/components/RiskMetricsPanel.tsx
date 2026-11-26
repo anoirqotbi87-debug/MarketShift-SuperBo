@@ -247,12 +247,12 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-200">
                   Audit d&apos;Exécution & Filtres Pré-Trade (MiFID II / RTS 6)
                 </h3>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                  className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                     hasTelemetry
                       ? "bg-emerald-500/10 text-emerald-400"
                       : "bg-amber-500/15 text-amber-300"
@@ -274,7 +274,7 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
 
           <div className="flex items-center gap-2">
             {feedback && (
-              <span className="font-mono text-[11px] text-emerald-400 animate-fade-in">
+              <span className="font-mono text-[11px] text-emerald-400 animate-fade-in-up">
                 {feedback}
               </span>
             )}
@@ -299,10 +299,10 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
               <Gauge className="h-3.5 w-3.5 text-cyan-400" />
             </div>
             <p className="mt-1.5 font-mono text-xl font-bold text-cyan-300">
-              {!hasTelemetry || exec.orders_attempted === 0 ? "—" : `${exec.fill_rate_pct.toFixed(1)}%`}
+              {!hasTelemetry || (exec.orders_attempted ?? 0) === 0 ? "—" : `${(exec.fill_rate_pct ?? 0).toFixed(1)}%`}
             </p>
             <p className="text-[10px] text-zinc-500">
-              {exec.orders_executed} exécutés sur {exec.orders_attempted} tentés
+              {exec.orders_executed ?? 0} exécutés sur {exec.orders_attempted ?? 0} tentés
             </p>
           </div>
 
@@ -315,14 +315,14 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
             <p className="mt-1.5 font-mono text-xl font-bold text-amber-300">
               {hasTelemetry ? (
                 <>
-                  {exec.last_routing_latency_ms.toFixed(1)} <span className="text-xs text-zinc-500 font-normal">ms</span>
+                  {(exec.last_routing_latency_ms ?? 0).toFixed(1)} <span className="text-xs text-zinc-500 font-normal">ms</span>
                 </>
               ) : (
                 "—"
               )}
             </p>
             <p className="text-[10px] text-zinc-500">
-              {hasTelemetry ? `Moyenne historique: ${exec.avg_routing_latency_ms.toFixed(1)} ms` : "En attente de connexion"}
+              {hasTelemetry ? `Moyenne historique: ${(exec.avg_routing_latency_ms ?? 0).toFixed(1)} ms` : "En attente de connexion"}
             </p>
           </div>
 
@@ -335,7 +335,7 @@ export default function RiskMetricsPanel({ snapshot, equityCurve, maxConcurrentT
             <p className="mt-1.5 font-mono text-xl font-bold text-indigo-300">
               {hasTelemetry ? (
                 <>
-                  {exec.avg_slippage_pips.toFixed(2)} <span className="text-xs text-zinc-500 font-normal">pips</span>
+                  {(exec.avg_slippage_pips ?? 0).toFixed(2)} <span className="text-xs text-zinc-500 font-normal">pips</span>
                 </>
               ) : (
                 "—"

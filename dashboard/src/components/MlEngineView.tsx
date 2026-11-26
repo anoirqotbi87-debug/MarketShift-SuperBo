@@ -109,15 +109,18 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
   const handleRetrain = async () => {
     setRetraining(true);
     setRetrainMsg(null);
-    const res = await retrainMlModel();
-    setRetrainMsg(
-      res && !res.error
-        ? "Ré-entraînement lancé avec succès"
-        : "Backend injoignable — ré-entraînement impossible (simulation)",
-    );
-    setRetraining(false);
-    const s = await fetchMlStatus();
-    if (s) setStatus(s);
+    try {
+      const res = await retrainMlModel();
+      setRetrainMsg(
+        res && !res.error
+          ? "Ré-entraînement lancé avec succès"
+          : "Backend injoignable — ré-entraînement impossible (simulation)",
+      );
+      const s = await fetchMlStatus();
+      if (s) setStatus(s);
+    } finally {
+      setRetraining(false);
+    }
   };
 
   const effectiveStatus: (MlStats & Partial<MlStatus>) | null =

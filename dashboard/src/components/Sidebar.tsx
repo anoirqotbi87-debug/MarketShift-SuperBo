@@ -79,6 +79,7 @@ const Sidebar = memo(function Sidebar({
                 : "text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
             }`}
             title={item.label}
+            aria-label={item.label}
           >
             <Icon className={`h-4 w-4 shrink-0 ${active ? "text-cyan-400" : "text-zinc-500 group-hover:text-zinc-300"}`} />
             {!collapsed && <span className="truncate">{item.label}</span>}
@@ -107,7 +108,7 @@ const Sidebar = memo(function Sidebar({
       {!collapsed && (
         <button
           onClick={onToggleCollapsed}
-          className="mx-3 mb-2 inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300"
+          className="mx-3 mb-2 hidden items-center gap-2 rounded-lg px-3 py-1.5 text-xs text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300 lg:inline-flex"
         >
           <PanelLeftClose className="h-3.5 w-3.5" /> Plier
         </button>
@@ -117,12 +118,13 @@ const Sidebar = memo(function Sidebar({
           onClick={onToggleCollapsed}
           className="mx-auto mb-2 hidden rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800/60 hover:text-zinc-300 lg:inline-flex"
           title="Déplier"
+          aria-label="Déplier"
         >
           <PanelLeftOpen className="h-4 w-4" />
         </button>
       )}
 
-      <div className="flex-1 px-3">{navBody}</div>
+      <div className="flex-1 overflow-y-auto px-3">{navBody}</div>
 
       {/* Footer status */}
       <div className="border-t border-zinc-800/70 px-4 py-3">
@@ -143,17 +145,17 @@ const Sidebar = memo(function Sidebar({
   if (mobileOpen) {
     return (
       <div className="fixed inset-0 z-[70] flex lg:hidden">
-        <div className="w-64 border-r border-zinc-800 bg-zinc-950" onClick={onCloseMobile}>
+        <div className="flex h-full w-64 flex-col overflow-hidden border-r border-zinc-800 bg-zinc-950">
           <button
             onClick={onCloseMobile}
-            className="ml-4 mt-4 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800"
+            className="ml-4 mt-4 shrink-0 self-start rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-800"
             aria-label="Fermer le menu"
           >
             <X className="h-5 w-5" />
           </button>
-          {sidebarInner}
+          <div className="min-h-0 flex-1">{sidebarInner}</div>
         </div>
-        <div className="flex-1 bg-black/60" />
+        <div className="flex-1 bg-black/60" onClick={onCloseMobile} aria-hidden="true" />
       </div>
     );
   }

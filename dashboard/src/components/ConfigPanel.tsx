@@ -225,27 +225,30 @@ export default function ConfigPanel() {
   const save = async () => {
     setSaving(true);
     setSaved(false);
-    const res = await updateSettings({
-      sl_multiplier: settings.sl_multiplier,
-      tp_multiplier: settings.tp_multiplier,
-      risk_percent: settings.risk_percent,
-      trailing_stop_active: settings.trailing_stop_active,
-      trailing_stop_multiplier: settings.trailing_stop_multiplier,
-      ml_confidence_threshold: settings.ml_confidence_threshold,
-      max_concurrent_trades: settings.max_concurrent_trades ?? 2,
-      trading_mode: settings.trading_mode,
-      primary_timeframe: settings.primary_timeframe,
-      mtf_enabled: settings.mtf_enabled,
-      htf_timeframe: settings.htf_timeframe,
-    });
-    setSaving(false);
-    if (res) {
-      setSettings((prev) => ({
-        ...prev,
-        ...res,
-      }));
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3500);
+    try {
+      const res = await updateSettings({
+        sl_multiplier: settings.sl_multiplier,
+        tp_multiplier: settings.tp_multiplier,
+        risk_percent: settings.risk_percent,
+        trailing_stop_active: settings.trailing_stop_active,
+        trailing_stop_multiplier: settings.trailing_stop_multiplier,
+        ml_confidence_threshold: settings.ml_confidence_threshold,
+        max_concurrent_trades: settings.max_concurrent_trades ?? 2,
+        trading_mode: settings.trading_mode,
+        primary_timeframe: settings.primary_timeframe,
+        mtf_enabled: settings.mtf_enabled,
+        htf_timeframe: settings.htf_timeframe,
+      });
+      if (res) {
+        setSettings((prev) => ({
+          ...prev,
+          ...res,
+        }));
+        setSaved(true);
+        setTimeout(() => setSaved(false), 3500);
+      }
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -330,7 +333,7 @@ export default function ConfigPanel() {
 
           <div className="space-y-4">
             {/* Toggle MTF */}
-            <label className="flex cursor-pointer items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs text-zinc-200">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs text-zinc-200">
               <div>
                 <span className="font-semibold text-zinc-100">Filtre Confluence MTF</span>
                 <p className="text-[10px] text-zinc-500 mt-0.5">

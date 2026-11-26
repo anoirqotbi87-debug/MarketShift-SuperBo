@@ -77,21 +77,24 @@ export default function BacktestStudio() {
   const handleExtractCsv = async () => {
     setExtracting(true);
     setExtractMsg(null);
-    const numBars = estimateBars(period, timeframe);
-    const res = await downloadHistoryCsv({ symbol, timeframe, numBars, triggerDownload: true });
-    if (res.ok && res.file) {
-      setFile(res.file);
-      setExtractMsg({
-        ok: true,
-        text: `CSV extrait (${res.filename}) et pré-chargé pour le backtest.`,
-      });
-    } else {
-      setExtractMsg({
-        ok: false,
-        text: res.error || "Impossible d'extraire les bougies depuis MT5.",
-      });
+    try {
+      const numBars = estimateBars(period, timeframe);
+      const res = await downloadHistoryCsv({ symbol, timeframe, numBars, triggerDownload: true });
+      if (res.ok && res.file) {
+        setFile(res.file);
+        setExtractMsg({
+          ok: true,
+          text: `CSV extrait (${res.filename}) et pré-chargé pour le backtest.`,
+        });
+      } else {
+        setExtractMsg({
+          ok: false,
+          text: res.error || "Impossible d'extraire les bougies depuis MT5.",
+        });
+      }
+    } finally {
+      setExtracting(false);
     }
-    setExtracting(false);
   };
 
   const exportCsv = () => {
@@ -123,77 +126,79 @@ export default function BacktestStudio() {
     setBuyHold([]);
     setMode("idle");
 
-    const numBars = estimateBars(period, timeframe);
-    const res: any = await runBacktest({ symbol, initialCapital: capital, file, timeframe, numBars });
-    if (res && !res.error) {
-      const totalTrades = Number(res.total_trades ?? res.totalTrades ?? 0);
-      const rawWr = Number(res.win_rate ?? res.winRate ?? 0);
-      const winRate = rawWr > 1 ? rawWr / 100 : rawWr;
-      const rawDd = Number(res.max_drawdown ?? res.maxDrawdownPct ?? 0);
-      const maxDrawdown = rawDd > 1 ? rawDd / 100 : rawDd;
-      const netProfit = Number(res.net_profit ?? res.netProfit ?? 0);
-      const profitFactor = Number(res.profit_factor ?? res.profitFactor ?? 0);
-      const sharpeRatio = Number(res.sharpe_ratio ?? res.sharpeRatio ?? 0);
-      const initBal = Number(res.initial_balance ?? res.initialCapital ?? capital);
-      const finalBal = Number(res.final_balance ?? res.finalCapital ?? initBal + netProfit);
-      const avgTrade =
-        res.avg_trade != null
-          ? Number(res.avg_trade)
-          : totalTrades > 0
-            ? Math.round((netProfit / totalTrades) * 100) / 100
-            : 0;
-      const maxLossStreak = Number(res.max_loss_streak ?? res.maxConsecutiveLosses ?? 0);
+    try {
+      const numBars = estimateBars(period, timeframe);
+      const res: any = await runBacktest({ symbol, initialCapital: capital, file, timeframe, numBars });
+      if (res && !res.error) {
+        const totalTrades = Number(res.total_trades ?? res.totalTrades ?? 0) || 0;
+        const rawWr = Number(res.win_rate ?? res.winRate ?? 0) || 0;
+        const winRate = rawWr > 1 ? rawWr / 100 : rawWr;
+        const rawDd = Number(res.max_drawdown ?? res.maxDrawdownPct ?? 0) || 0;
+        const maxDrawdown = rawDd > 1 ? rawDd / 100 : rawDd;
+        const netProfit = Number(res.net_profit ?? res.netProfit ?? 0) || 0;
+        const profitFactor = Number(res.profit_factor ?? res.profitFactor ?? 0) || 0;
+        const sharpeRatio = Number(res.sharpe_ratio ?? res.sharpeRatio ?? 0) || 0;
+        const initBal = Number(res.initial_balance ?? res.initialCapital ?? capital) || capital;
+        const finalBal = Number(res.final_balance ?? res.finalCapital ?? initBal + netProfit) || initBal;
+        const avgTrade =
+          res.avg_trade != null && Number.isFinite(Number(res.avg_trade))
+            ? Number(res.avg_trade)
+            : totalTrades > 0
+              ? Math.round((netProfit / totalTrades) * 100) / 100
+              : 0;
+        const maxLossStreak = Number(res.max_loss_streak ?? res.maxConsecutiveLosses ?? 0) || 0;
 
+        setReport({
+          ...res,
+          total_trades: totalTrades,
+          win_rate: winRate,
+          profit_factor: profitFactor,
+          max_drawdown: maxDrawdown,
+          sharpe_ratio: sharpeRatio,
+          net_profit: netProfit,
+          initial_balance: initBal,
+          final_balance: finalBal,
+          avg_trade: avgTrade,
+          max_loss_streak: maxLossStreak,
+        });
+        setMode(file ? "backend_csv" : "backend_mt5");
+        const rawCurve = Array.isArray(res.equity_curve)
+          ? res.equity_curve
+          : Array.isArray(res.equityCurve)
+            ? res.equityCurve
+            : [];
+        const eq = rawCurve.map((pt: any, i: number) => ({
+          time: String(pt.time ?? pt.date ?? `Bar ${i}`),
+          equity: Number(pt.equity ?? initBal) || initBal,
+          label: "Stratégie",
+        }));
+        setCurve(eq);
+        return;
+      }
+
+      // Simulation client si pas de fichier ou backend injoignable.
+      const nPoints = period === "1 mois" ? 30 : period === "3 mois" ? 90 : 260;
+      const pnl = period === "1 mois" ? 420 : period === "3 mois" ? 1250 : 3200;
+      const simCurve = simulateEquityCurve(nPoints, pnl, "Stratégie", 0, capital);
+      const bh = simulateEquityCurve(nPoints, Math.round(pnl * 0.42), "Buy & Hold", 7, capital);
+      setCurve(simCurve);
+      setBuyHold(bh);
       setReport({
-        ...res,
-        total_trades: totalTrades,
-        win_rate: winRate,
-        profit_factor: profitFactor,
-        max_drawdown: maxDrawdown,
-        sharpe_ratio: sharpeRatio,
-        net_profit: netProfit,
-        initial_balance: initBal,
-        final_balance: finalBal,
-        avg_trade: avgTrade,
-        max_loss_streak: maxLossStreak,
+        total_trades: Math.round(nPoints * 2.2),
+        win_rate: 0.58 + Math.random() * 0.08,
+        profit_factor: 1.4 + Math.random() * 0.4,
+        max_drawdown: 0.09 + Math.random() * 0.06,
+        sharpe_ratio: 1.1 + Math.random() * 0.8,
+        net_profit: pnl,
+        initial_balance: capital,
+        final_balance: capital + pnl,
+        avg_trade: Math.round(pnl / Math.round(nPoints * 2.2)),
+        max_loss_streak: 3 + Math.floor(Math.random() * 3),
       });
-      setMode(file ? "backend_csv" : "backend_mt5");
-      const rawCurve = Array.isArray(res.equity_curve)
-        ? res.equity_curve
-        : Array.isArray(res.equityCurve)
-          ? res.equityCurve
-          : [];
-      const eq = rawCurve.map((pt: any, i: number) => ({
-        time: String(pt.time ?? pt.date ?? `Bar ${i}`),
-        equity: Number(pt.equity ?? initBal),
-        label: "Stratégie",
-      }));
-      setCurve(eq);
+      setMode("simulated");
+    } finally {
       setRunning(false);
-      return;
     }
-
-    // Simulation client si pas de fichier ou backend injoignable.
-    const nPoints = period === "1 mois" ? 30 : period === "3 mois" ? 90 : 260;
-    const pnl = period === "1 mois" ? 420 : period === "3 mois" ? 1250 : 3200;
-    const simCurve = simulateEquityCurve(nPoints, pnl, "Stratégie", 0, capital);
-    const bh = simulateEquityCurve(nPoints, Math.round(pnl * 0.42), "Buy & Hold", 7, capital);
-    setCurve(simCurve);
-    setBuyHold(bh);
-    setReport({
-      total_trades: Math.round(nPoints * 2.2),
-      win_rate: 0.58 + Math.random() * 0.08,
-      profit_factor: 1.4 + Math.random() * 0.4,
-      max_drawdown: 0.09 + Math.random() * 0.06,
-      sharpe_ratio: 1.1 + Math.random() * 0.8,
-      net_profit: pnl,
-      initial_balance: capital,
-      final_balance: capital + pnl,
-      avg_trade: Math.round(pnl / Math.round(nPoints * 2.2)),
-      max_loss_streak: 3 + Math.floor(Math.random() * 3),
-    });
-    setMode("simulated");
-    setRunning(false);
   };
 
   const chartRows = curve.map((pt, idx) => ({
@@ -329,6 +334,7 @@ export default function BacktestStudio() {
                   setExtractMsg(null);
                 }}
                 title="Retirer le fichier CSV"
+                aria-label="Retirer le fichier CSV"
                 className="rounded-lg border border-zinc-800 bg-zinc-900 p-2.5 text-zinc-400 hover:border-rose-800 hover:text-rose-300"
               >
                 <X className="h-4 w-4" />

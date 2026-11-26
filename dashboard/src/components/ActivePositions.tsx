@@ -10,7 +10,8 @@ interface ActivePositionsProps {
   currency?: string;
 }
 
-const fmtPrice = (v: number) => v.toFixed(v >= 100 ? 1 : 5);
+const fmtPrice = (v: number | null | undefined) =>
+  typeof v === "number" && Number.isFinite(v) ? v.toFixed(v >= 100 ? 1 : 5) : "—";
 
 
 export default function ActivePositions({ positions, maxPositions, currency = "USD" }: ActivePositionsProps) {
