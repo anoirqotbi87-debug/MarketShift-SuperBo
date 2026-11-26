@@ -37,8 +37,8 @@ class SMCStrategy(StrategyBase):
             bearish_fvg = False
             
             # Index -1 est la bougie actuelle (souvent non clôturée, ou la dernière clôturée selon le timeframe)
-            # On cherche des FVG formés dans les bougies i-2, i-1, i
-            for i in range(len(recent)-4, len(recent)-1):
+            # On cherche des FVG formés dans les bougies i-2, i-1, i (jusqu'à la dernière bougie incluse)
+            for i in range(len(recent)-4, len(recent)):
                 c1 = recent.iloc[i-2]
                 c3 = recent.iloc[i]
                 

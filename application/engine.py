@@ -183,6 +183,7 @@ class Engine:
 
         self.running  = False
         self._thread: Optional[threading.Thread] = None
+        self._order_slot_lock: Optional[asyncio.Lock] = None
 
         # Historique des trades fermés (pour le Kelly Criterion)
         self._closed_trades_cache = None  # Force l'update au premier cycle
@@ -940,14 +941,31 @@ class Engine:
             execution_metrics.record_pretrade_rejection("INVALID_VOLUME_CONSTRAINTS")
             return
 
-        # 7. Convertir SL/TP pips → prix absolus pour MT5
+        # 7. Convertir SL/TP pips → prix absolus pour MT5 (ancrés sur ask/bid live si dispo)
+        _live_ref_price = None
+        _digits = 5
+        if sym_info is not None:
+            try:
+                _d = int(getattr(sym_info, "digits", 5) or 5)
+                if 0 <= _d <= 8:
+                    _digits = _d
+                _ask = float(getattr(sym_info, "ask", 0) or 0)
+                _bid = float(getattr(sym_info, "bid", 0) or 0)
+                _cand = _ask if validated_signal.direction == OrderType.BUY else _bid
+                if math.isfinite(_cand) and _cand > 0:
+                    _live_ref_price = _cand
+            except (ValueError, TypeError):
+                pass
+
         sl_price, tp_price = self._compute_sl_tp_prices(
             symbol=symbol,
             direction=validated_signal.direction,
             sl_pips=validated_signal.sl_pips,
             tp_pips=validated_signal.tp_pips,
             pip_size=pip_size,
-            df=df
+            df=df,
+            reference_price=_live_ref_price,
+            digits=_digits,
         )
 
         # 7.0 Contrôles broker Fail-Closed (P2) : tick/quote/volume/stops avant tout envoi
@@ -1067,12 +1085,20 @@ class Engine:
             pre_snapshot_ok = False
             logging.warning(f"[Engine] ⚠️ Snapshot pré-ordre indisponible pour {symbol}: {_e}")
 
+        _req_price = _live_ref_price
+        if _req_price is None:
+            try:
+                _req_price = float(df.iloc[-1]['close'])
+            except Exception:
+                _req_price = 0.0
+
         payload = {
             'symbol': symbol,
             'direction': validated_signal.direction,
             'volume': volume,
             'sl_price': sl_price,
             'tp_price': tp_price,
+            'requested_price': _req_price,
             'magic': order_magic,
             'order_comment': order_comment,
             'pre_snapshot_ok': pre_snapshot_ok,
@@ -1080,23 +1106,41 @@ class Engine:
             'source': getattr(validated_signal, 'source', None),
             'metadata': validated_signal.metadata
         }
-        if hasattr(self.pretrade_validator, "record_order_timestamp"):
-            self.pretrade_validator.record_order_timestamp()
-        from types import SimpleNamespace
-        self._cycle_queued_positions.append(SimpleNamespace(symbol=symbol, type=validated_signal.direction, magic=order_magic))
-        await self.order_queue.put(payload)
+        if self._order_slot_lock is None:
+            self._order_slot_lock = asyncio.Lock()
+        async with self._order_slot_lock:
+            _queued_now = list(getattr(self, "_cycle_queued_positions", []))
+            if any(Config.canonicalize_symbol(getattr(q, "symbol", "")) == canonical_symbol for q in _queued_now):
+                logging.info(f"[Engine] 🛡️ Rejet TOCTOU: {symbol} déjà mis en file sur ce cycle.")
+                execution_metrics.record_pretrade_rejection("PYRAMIDING_BLOCKED")
+                return
+            _bot_pos_now = [p for p in self.state_manager.positions if getattr(p, 'magic', 0) != 0]
+            if len(_bot_pos_now) + len(_queued_now) >= max_concurrent:
+                logging.info(f"[Engine] 🛡️ Rejet TOCTOU: Limite d'exposition globale atteinte (Max {max_concurrent}).")
+                execution_metrics.record_pretrade_rejection("MAX_GLOBAL_EXPOSURE")
+                return
+            if hasattr(self.pretrade_validator, "record_order_timestamp"):
+                self.pretrade_validator.record_order_timestamp()
+            from types import SimpleNamespace
+            self._cycle_queued_positions.append(SimpleNamespace(symbol=symbol, type=validated_signal.direction, magic=order_magic))
+            await self.order_queue.put(payload)
         logging.info(f"[Engine] ⚡ Ordre {validated_signal.direction.name} {volume} sur {symbol} mis en queue de routage asynchrone.")
 
     def _compute_sl_tp_prices(
         self, symbol: str, direction: OrderType,
         sl_pips: Optional[float], tp_pips: Optional[float],
-        pip_size: float, df
+        pip_size: float, df,
+        reference_price: Optional[float] = None,
+        digits: int = 5,
     ):
         """Convertit SL/TP en pips vers des prix absolus."""
-        try:
-            current_price = float(df.iloc[-1]['close'])
-        except Exception:
-            current_price = 0.0
+        if reference_price is not None and math.isfinite(reference_price) and reference_price > 0:
+            current_price = float(reference_price)
+        else:
+            try:
+                current_price = float(df.iloc[-1]['close'])
+            except Exception:
+                current_price = 0.0
 
         # Valeurs par défaut si SL/TP absents
         if not sl_pips or sl_pips <= 0:
@@ -1114,7 +1158,7 @@ class Engine:
             sl_price = current_price + sl_dist
             tp_price = current_price - tp_dist
 
-        return round(sl_price, 5), round(tp_price, 5)
+        return round(sl_price, digits), round(tp_price, digits)
 
     def _classify_deal_close_reason(self, deal) -> str:
         """Classifie le motif de clôture d'un deal MT5 (SL, TP, Manuel, EA, Stop Out)."""
