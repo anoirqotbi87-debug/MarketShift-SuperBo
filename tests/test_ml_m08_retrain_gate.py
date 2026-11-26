@@ -13,7 +13,7 @@ from ml.trainer import MLTrainer, MODEL_DIR
 @pytest.fixture
 def dummy_ohlcv_df():
     """Génère un DataFrame OHLCV factice pour tester les étapes du trainer."""
-    n = 200
+    n = 350
     dates = pd.date_range("2026-01-01", periods=n, freq="15min")
     close = np.linspace(1.08, 1.09, n) + np.random.normal(0, 0.001, n)
     high = close + 0.0005

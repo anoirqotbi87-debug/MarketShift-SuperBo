@@ -19,7 +19,7 @@ def test_news_feed_offline_state():
 def test_risk_metrics_honest_offline_mifid_and_margin():
     src = (COMPONENTS / "RiskMetricsPanel.tsx").read_text(encoding="utf-8")
     assert "Hors ligne" in src
-    assert "exec.orders_attempted === 0" in src
+    assert "(exec.orders_attempted ?? 0) === 0" in src
     assert "hasAccountMargin" in src
     assert "connected && executionMetrics" in src
     page = (COMPONENTS.parent / "app" / "page.tsx").read_text(encoding="utf-8")

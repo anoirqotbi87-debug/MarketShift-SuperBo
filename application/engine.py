@@ -739,7 +739,12 @@ class Engine:
                 self._recent_returns_cache[canonical_symbol] = _rets
         except Exception:
             pass
-        signal: Optional[Signal] = self._symbol_aggregators[symbol].aggregate(symbol, regime=regime_state.regime)
+        _agg = self._symbol_aggregators[symbol]
+        signal: Optional[Signal] = (
+            _agg.aggregate(symbol, regime=regime_state.regime)
+            if self._supports_kwarg(_agg.aggregate, "regime")
+            else _agg.aggregate(symbol)
+        )
 
         self.latest_signals[symbol] = signal
         if not signal:
