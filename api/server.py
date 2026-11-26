@@ -2485,6 +2485,78 @@ from fastapi import File, UploadFile, Form
 import pandas as pd
 import io
 
+def _compute_monte_carlo(
+    trades: list,
+    initial_capital: float,
+    iterations: int = 500,
+    cb_limit_pct: float = 0.05,
+) -> Optional[dict]:
+    """Simulation Monte Carlo (bootstrap NumPy) sur les rendements des trades du backtest."""
+    if not trades or initial_capital <= 0:
+        return None
+    import numpy as np
+
+    returns = []
+    for t in trades:
+        if not isinstance(t, dict):
+            continue
+        if t.get("pnlPct") is not None:
+            try:
+                returns.append(float(t["pnlPct"]) / 100.0)
+                continue
+            except (TypeError, ValueError):
+                pass
+        if t.get("pnl") is not None:
+            try:
+                returns.append(float(t["pnl"]) / initial_capital)
+            except (TypeError, ValueError):
+                pass
+
+    n_trades = len(returns)
+    if n_trades < 2:
+        return None
+
+    arr = np.clip(np.asarray(returns, dtype=np.float64), -0.95, 2.0)
+    rng = np.random.default_rng(42)
+    sampled = rng.choice(arr, size=(iterations, n_trades), replace=True)
+    # Légère dispersion slippage/spread (±5 bps) pour stress-tester l'exécution
+    noise = rng.normal(0.0, 0.0005, size=sampled.shape)
+    factors = np.clip(1.0 + sampled + noise, 0.01, 5.0)
+    curves = initial_capital * np.cumprod(factors, axis=1)
+    curves = np.hstack([np.full((iterations, 1), initial_capital), curves])
+
+    peaks = np.maximum.accumulate(curves, axis=1)
+    drawdowns = np.where(peaks > 0, (peaks - curves) / peaks, 0.0)
+    max_dds = drawdowns.max(axis=1)
+    finals = curves[:, -1]
+
+    step_indices = np.unique(np.linspace(0, n_trades, num=min(n_trades + 1, 40), dtype=int))
+    bands = [
+        {
+            "step": int(idx),
+            "p5": round(float(np.percentile(curves[:, idx], 5)), 2),
+            "p50": round(float(np.percentile(curves[:, idx], 50)), 2),
+            "p95": round(float(np.percentile(curves[:, idx], 95)), 2),
+        }
+        for idx in step_indices
+    ]
+
+    return {
+        "iterations": iterations,
+        "sampleSize": n_trades,
+        "lowSampleWarning": n_trades < 20,
+        "profitProbPct": round(float(np.mean(finals > initial_capital) * 100.0), 1),
+        "cbHitProbPct": round(float(np.mean(max_dds >= cb_limit_pct) * 100.0), 1),
+        "ruinProbPct": round(float(np.mean(finals <= initial_capital * 0.5) * 100.0), 1),
+        "p5FinalCapital": round(float(np.percentile(finals, 5)), 2),
+        "medianFinalCapital": round(float(np.percentile(finals, 50)), 2),
+        "p95FinalCapital": round(float(np.percentile(finals, 95)), 2),
+        "maxDrawdownP50Pct": round(float(np.percentile(max_dds, 50) * 100.0), 2),
+        "maxDrawdownP95Pct": round(float(np.percentile(max_dds, 95) * 100.0), 2),
+        "bands": bands,
+    }
+
+
 @app.post("/backtest")
 async def run_historical_backtest(
     file: Optional[UploadFile] = File(None),
@@ -2537,6 +2609,13 @@ async def run_historical_backtest(
         if isinstance(report, dict):
             report.setdefault("source", data_source)
             report.setdefault("bars_count", len(df))
+            if "monteCarlo" not in report:
+                cb_lim = float(getattr(Config, "MAX_DAILY_LOSS_PCT", 0.05) or 0.05)
+                report["monteCarlo"] = _compute_monte_carlo(
+                    report.get("trades") or [],
+                    float(initial_capital or 1000.0),
+                    cb_limit_pct=cb_lim,
+                )
         return report
         
     except HTTPException:

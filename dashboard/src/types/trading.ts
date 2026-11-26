@@ -311,6 +311,28 @@ export interface ApplySettingsResponse {
 // Backtest (POST /backtest — upload CSV)
 // ────────────────────────────────────────────────────────────────────────────
 
+export interface MonteCarloBand {
+  step: number;
+  p5: number;
+  p50: number;
+  p95: number;
+}
+
+export interface MonteCarloReport {
+  iterations: number;
+  sampleSize: number;
+  lowSampleWarning: boolean;
+  profitProbPct: number;
+  cbHitProbPct: number;
+  ruinProbPct: number;
+  p5FinalCapital: number;
+  medianFinalCapital: number;
+  p95FinalCapital: number;
+  maxDrawdownP50Pct: number;
+  maxDrawdownP95Pct: number;
+  bands: MonteCarloBand[];
+}
+
 export interface BacktestReport {
   total_trades?: number;
   win_rate?: number;
@@ -321,6 +343,7 @@ export interface BacktestReport {
   initial_balance?: number;
   final_balance?: number;
   equity_curve?: Array<{ time: string; equity: number }>;
+  monteCarlo?: MonteCarloReport | null;
   error?: string;
   avg_trade?: number;
   max_loss_streak?: number;
