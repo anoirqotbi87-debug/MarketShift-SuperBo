@@ -503,7 +503,6 @@ class MLTrainer:
 
             try:
                 import optuna
-                from sklearn.metrics import balanced_accuracy_score
 
                 optuna.logging.set_verbosity(optuna.logging.WARNING)
                 logging.info("[MLTrainer] Lancement de l'optimisation Optuna TPE (25 essais) avec TimeSeriesSplit purgé...")

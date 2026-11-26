@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 from core.volume_validator import BrokerVolumeConstraintError, validate_broker_volume_constraints
 import uuid
 from typing import Dict, Optional, Any
+import numpy as np
 import pandas as pd
 
 from application.state_manager import StateManager
@@ -729,6 +730,7 @@ class Engine:
         # 3. Détection de régime + Signal technique via l'Aggregator
         from ml.regime_detector import detect_market_regime
         regime_state = detect_market_regime(df)
+        canonical_symbol = Config.canonicalize_symbol(symbol)
         if not hasattr(self, "_recent_returns_cache"):
             self._recent_returns_cache: Dict[str, np.ndarray] = {}
         try:
@@ -737,7 +739,12 @@ class Engine:
                 self._recent_returns_cache[canonical_symbol] = _rets
         except Exception:
             pass
-        signal: Optional[Signal] = self._symbol_aggregators[symbol].aggregate(symbol, regime=regime_state.regime)
+        _agg = self._symbol_aggregators[symbol]
+        signal: Optional[Signal] = (
+            _agg.aggregate(symbol, regime=regime_state.regime)
+            if self._supports_kwarg(_agg.aggregate, "regime")
+            else _agg.aggregate(symbol)
+        )
 
         self.latest_signals[symbol] = signal
         if not signal:
