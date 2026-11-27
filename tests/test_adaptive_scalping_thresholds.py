@@ -122,7 +122,7 @@ def test_engine_differentiated_adx_rebound_vs_trend():
     assert fake_engine._compute_sl_tp_prices.call_count == 0
 
 
-def test_auto_optimizer_optuna_extended_best_params():
+def test_auto_optimizer_optuna_extended_best_params(monkeypatch):
     n = 320
     idx = pd.date_range("2026-01-01", periods=n, freq="5min")
     closes = 1.10 + np.cumsum(np.sin(np.linspace(0, 20, n)) * 0.0012)
@@ -147,10 +147,28 @@ def test_auto_optimizer_optuna_extended_best_params():
     trainer.xgb_model = MagicMock()
     trainer.xgb_model.predict_proba.return_value = np.tile([0.25, 0.75], (n, 1))
 
-    import torch
-    class _StubLSTM(torch.nn.Module):
-        def forward(self, x):
-            return torch.full((x.shape[0], 1), 0.75)
+    import contextlib
+    import sys
+    from types import SimpleNamespace as _NS
+
+    fake_torch = _NS(
+        float32=np.float32,
+        tensor=lambda arr, dtype=None: np.asarray(arr, dtype=dtype or np.float32),
+        no_grad=contextlib.nullcontext,
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+
+    class _StubOut:
+        def __init__(self, arr):
+            self._arr = arr
+        def numpy(self):
+            return self._arr
+
+    class _StubLSTM:
+        def eval(self):
+            return self
+        def __call__(self, x):
+            return _StubOut(np.full((x.shape[0], 1), 0.75))
 
     trainer.lstm_model = _StubLSTM()
     engine = SimpleNamespace(ml_trainer=trainer)
