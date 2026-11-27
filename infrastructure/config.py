@@ -50,11 +50,14 @@ class AppConfig(BaseSettings):
     HTF_TIMEFRAME: str = Field("H1", description="Timeframe supérieur de biais macro: M15, H1, H4, D1")
 
 
-    # ── ML ────────────────────────────────────────────────────────────────────
-    # Seuil calibré à 58% (cohérent avec l'accuracy modèle ~62.7%), borné dans [0.58, 0.95].
+    # ── ML & Scalping Thresholds ──────────────────────────────────────────────
+    # Seuil calibré à 55% pour le mode scalping, borné dans [0.52, 0.95].
     # Overridable par symbole via ML_CONFIDENCE_THRESHOLD_EURUSD=0.65 dans .env
     KELLY_MIN_RISK_PCT: float = Field(default=0.0, ge=0.0, le=0.02, description="Plancher risqué de Kelly (défaut 0.0 = pas de trade si Kelly <= 0)")
-    ML_CONFIDENCE_THRESHOLD: float = Field(0.58, ge=0.58, le=0.95, description="Seuil minimal de confiance ML borné entre 0.58 et 0.95")
+    ML_CONFIDENCE_THRESHOLD: float = Field(0.55, ge=0.52, le=0.95, description="Seuil minimal de confiance ML borné entre 0.52 et 0.95")
+    ADX_MIN_TREND: float = Field(18.0, ge=10.0, le=35.0, description="Seuil ADX minimal pour signaux tendance")
+    ADX_MIN_REBOUND: float = Field(15.0, ge=10.0, le=30.0, description="Seuil ADX minimal pour signaux de rebond pur (RSI_MACD)")
+    MAX_SPREAD_TO_ATR_PCT: float = Field(0.30, ge=0.10, le=0.50, description="Ratio maximal Spread / ATR autorisé en pré-trade")
     ML_MIN_ACCURACY: float = Field(0.55, ge=0.0, le=1.0, description="Accuracy minimale requise pour valider un ré-entraînement ML")
     ML_MIN_SAMPLES: int = Field(10000, ge=100, description="Nombre minimal de barres requises pour valider un ré-entraînement ML")
     ML_INFERENCE_TIMEOUT_SECONDS: float = Field(2.5, ge=0.2, le=5.0, description="Budget de latence par requête ML asynchrone (pool C2)")
@@ -72,9 +75,9 @@ class AppConfig(BaseSettings):
             raise ValueError("ML_CONFIDENCE_THRESHOLD ne peut pas être NaN ou Infini")
         if val > 1.0:
             val = val / 100.0
-        if not (0.58 <= val <= 0.95):
+        if not (0.52 <= val <= 0.95):
             raise ValueError(
-                f"ML_CONFIDENCE_THRESHOLD doit être compris entre 0.58 et 0.95 (ou 58% et 95%), reçu: {val}"
+                f"ML_CONFIDENCE_THRESHOLD doit être compris entre 0.52 et 0.95 (ou 52% et 95%), reçu: {val}"
             )
         return val
 
@@ -221,10 +224,26 @@ class AppConfig(BaseSettings):
                 if not (math.isnan(parsed) or math.isinf(parsed)):
                     if parsed > 1.0:
                         parsed /= 100.0
-                    return min(0.95, max(0.58, self.ML_CONFIDENCE_THRESHOLD, parsed))
+                    return min(0.95, max(0.52, self.ML_CONFIDENCE_THRESHOLD, parsed))
             except ValueError:
                 pass
         return self.ML_CONFIDENCE_THRESHOLD
+
+    def get_max_spread_to_atr(self, symbol: str) -> float:
+        import os
+        import math
+        canon = self.canonicalize_symbol(symbol)
+        val = os.getenv(f"MAX_SPREAD_TO_ATR_{symbol}") or os.getenv(f"MAX_SPREAD_TO_ATR_{canon}")
+        if val is not None:
+            try:
+                parsed = float(val)
+                if not (math.isnan(parsed) or math.isinf(parsed)):
+                    if parsed > 1.0:
+                        parsed /= 100.0
+                    return min(0.50, max(0.10, parsed))
+            except ValueError:
+                pass
+        return float(self.MAX_SPREAD_TO_ATR_PCT)
 
     @staticmethod
     def canonicalize_symbol(symbol: str) -> str:
