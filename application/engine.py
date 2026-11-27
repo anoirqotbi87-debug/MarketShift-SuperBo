@@ -1730,6 +1730,8 @@ class Engine:
             # --- Scale-Out 50% à +1.0 ATR (1R) + Breakeven frais couverts ---
             if not hasattr(self, "_partial_tp_tickets"):
                 self._partial_tp_tickets: set = set()
+            if not hasattr(self, "_partial_tp_attempts"):
+                self._partial_tp_attempts: dict = {}
             profit_dist = (p.current_price - p.open_price) if p.type.name == "BUY" else (p.open_price - p.current_price)
             if p.ticket not in self._partial_tp_tickets and profit_dist >= atr_value and getattr(p, "volume", 0.0) >= 0.02:
                 half_vol = round(p.volume / 2.0, 2)
@@ -1751,6 +1753,15 @@ class Engine:
                                     f"[Engine] 💰 Scale-Out 50% ({half_vol} lots) exécuté à +1R sur {p.symbol} "
                                     f"(Ticket {p.ticket}) + Breakeven {be_sl:.5f}"
                                 )
+                            else:
+                                attempts = self._partial_tp_attempts.get(p.ticket, 0) + 1
+                                self._partial_tp_attempts[p.ticket] = attempts
+                                if attempts >= 2:
+                                    self._partial_tp_tickets.add(p.ticket)
+                                    logging.info(
+                                        f"[Engine] ℹ️ Scale-out 50% abandonné sur {p.symbol} (Ticket {p.ticket}) "
+                                        f"après {attempts} échecs (contrainte volume broker) — suivi trailing conservé."
+                                    )
 
             new_sl = self.dynamic_ts.calculate_new_stop(
                 current_price=p.current_price,

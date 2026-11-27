@@ -486,6 +486,18 @@ class MT5Connector(IBrokerConnector):
             target_vol = float(pos.volume) if close_volume is None else min(float(close_volume), float(pos.volume))
             if target_vol <= 0:
                 return False
+            if close_volume is not None:
+                sym_info = mt5.symbol_info(pos.symbol)
+                vol_min = float(getattr(sym_info, "volume_min", 0.01) or 0.01) if sym_info is not None else 0.01
+                vol_step = float(getattr(sym_info, "volume_step", 0.01) or 0.01) if sym_info is not None else 0.01
+                target_vol = round(round(target_vol / vol_step) * vol_step, 8)
+                remaining_vol = round(float(pos.volume) - target_vol, 8)
+                if target_vol < vol_min or (remaining_vol > 0 and remaining_vol < vol_min):
+                    logging.warning(
+                        f"[MT5Connector] Clôture partielle ignorée sur {pos.symbol} (Ticket {ticket}): "
+                        f"volume={target_vol}, reliquat={remaining_vol}, volume_min={vol_min}"
+                    )
+                    return False
             order_type = mt5.ORDER_TYPE_SELL if pos.type == mt5.POSITION_TYPE_BUY else mt5.ORDER_TYPE_BUY
             tick = mt5.symbol_info_tick(pos.symbol)
             if tick is None:
