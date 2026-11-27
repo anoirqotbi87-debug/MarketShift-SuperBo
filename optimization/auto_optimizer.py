@@ -134,16 +134,38 @@ class OptimizationJobManager:
                 self.jobs[job_id]["error"] = msg
                 return
             
-            # Simulate ATR for dynamic stop losses
+            # Simulate ATR and ADX for dynamic stop losses and regime filtering
             df['atr'] = df['close'].rolling(14).std().bfill() * 1.5
+            if 'adx' not in df.columns:
+                _tr = pd.concat([
+                    df['high'] - df['low'],
+                    (df['high'] - df['close'].shift(1)).abs(),
+                    (df['low'] - df['close'].shift(1)).abs(),
+                ], axis=1).max(axis=1)
+                _up = df['high'] - df['high'].shift(1)
+                _dn = df['low'].shift(1) - df['low']
+                _pdm = np.where((_up > _dn) & (_up > 0), _up, 0.0)
+                _mdm = np.where((_dn > _up) & (_dn > 0), _dn, 0.0)
+                _atr14 = _tr.rolling(14).mean().replace(0, 1e-9)
+                _pdi = 100.0 * (pd.Series(_pdm, index=df.index).ewm(span=14, adjust=False).mean() / _atr14)
+                _mdi = 100.0 * (pd.Series(_mdm, index=df.index).ewm(span=14, adjust=False).mean() / _atr14)
+                _dx = 100.0 * ((_pdi - _mdi).abs() / (_pdi + _mdi + 1e-9))
+                df['adx'] = _dx.ewm(span=14, adjust=False).mean().fillna(20.0)
 
             # Split Walk-Forward 70% In-Sample / 30% Out-of-Sample
             split_idx = max(100, int(len(df) * 0.7))
             is_df = df.iloc[:split_idx]
             oos_df = df.iloc[split_idx:] if split_idx < len(df) - 30 else df.iloc[0:0]
 
-            def _evaluate_slice(slice_df: pd.DataFrame, conf: float, sl_m: float, tp_m: float):
-                entries = slice_df[slice_df['ml_confidence'] >= conf]
+            def _evaluate_slice(
+                slice_df: pd.DataFrame,
+                conf: float,
+                sl_m: float,
+                tp_m: float,
+                adx_min: float = 12.0,
+                max_spread_to_atr: float = 0.30,
+            ):
+                entries = slice_df[(slice_df['ml_confidence'] >= conf) & (slice_df['adx'] >= adx_min)]
                 if entries.empty:
                     return None
                 wins = 0
@@ -243,15 +265,29 @@ class OptimizationJobManager:
             results = []
             min_is_trades = 20 if len(is_df) >= 400 else 5
 
-            def _record_trial(conf: int, sl_m: float, tp_m: float, progress_pct: int) -> float:
+            def _record_trial(
+                conf: int,
+                sl_m: float,
+                tp_m: float,
+                progress_pct: int,
+                adx_min: int = 15,
+                ml_threshold: Optional[float] = None,
+                max_spread_to_atr: float = 0.30,
+            ) -> float:
                 nonlocal best_sharpe, best_params, best_report, best_pnls
-                is_res = _evaluate_slice(is_df, conf, sl_m, tp_m)
+                ml_thr = round(float(ml_threshold if ml_threshold is not None else conf / 100.0), 2)
+                eff_conf = max(float(conf), ml_thr * 100.0)
+                is_res = _evaluate_slice(is_df, eff_conf, sl_m, tp_m, adx_min=float(adx_min), max_spread_to_atr=float(max_spread_to_atr))
                 self.jobs[job_id]["progress"] = progress_pct
                 if not is_res or is_res["totalTrades"] < min_is_trades:
                     return -10.0
 
-                oos_res = _evaluate_slice(oos_df, conf, sl_m, tp_m) if not oos_df.empty else None
-                # Score combiné IS + OOS (pénalise si l'OOS se dégrade fortement)
+                oos_res = (
+                    _evaluate_slice(oos_df, eff_conf, sl_m, tp_m, adx_min=float(adx_min), max_spread_to_atr=float(max_spread_to_atr))
+                    if not oos_df.empty
+                    else None
+                )
+                # Score combiné IS + OOS (pénalise si l'OOS se dégrade fortement ou volume < 15 trades)
                 score = is_res["sharpeRatio"]
                 total_tr = is_res["totalTrades"]
                 all_pnls = list(is_res["tradePnls"])
@@ -261,11 +297,17 @@ class OptimizationJobManager:
                         score -= 1.0  # Pénalité anti-overfitting
                     total_tr += oos_res["totalTrades"]
                     all_pnls.extend(oos_res["tradePnls"])
+                if total_tr < 15:
+                    score -= 2.0  # Pénalité volume minimal anti-surapprentissage
 
+                spread_atr_val = round(float(max_spread_to_atr), 2)
                 row_out = {
                     "confThreshold": conf,
                     "slMult": sl_m,
                     "tpMult": tp_m,
+                    "adxMin": int(adx_min),
+                    "mlThreshold": ml_thr,
+                    "maxSpreadToAtr": spread_atr_val,
                     "netProfit": is_res["netProfit"],
                     "winRate": is_res["winRate"],
                     "maxDrawdownPct": is_res["maxDrawdownPct"],
@@ -278,7 +320,14 @@ class OptimizationJobManager:
 
                 if score > best_sharpe:
                     best_sharpe = score
-                    best_params = {"confThreshold": conf, "slMult": sl_m, "tpMult": tp_m}
+                    best_params = {
+                        "confThreshold": conf,
+                        "slMult": sl_m,
+                        "tpMult": tp_m,
+                        "adxMin": int(adx_min),
+                        "mlThreshold": ml_thr,
+                        "maxSpreadToAtr": spread_atr_val,
+                    }
                     best_pnls = all_pnls
                     best_report = {
                         "netProfit": is_res["netProfit"],
@@ -302,8 +351,19 @@ class OptimizationJobManager:
                     sl_m = trial.suggest_float("slMult", 1.0, 3.0, step=0.25)
                     tp_min = round(max(1.5, sl_m * 1.2) * 4) / 4
                     tp_m = trial.suggest_float("tpMult", tp_min, 4.0, step=0.25)
+                    adx_min = trial.suggest_int("adxMin", 12, 22, step=1)
+                    ml_threshold = trial.suggest_float("mlThreshold", 0.52, 0.64, step=0.02)
+                    max_spread_atr = trial.suggest_float("maxSpreadToAtr", 0.15, 0.40, step=0.05)
                     prog = min(95, int(((trial.number + 1) / n_trials) * 95))
-                    return _record_trial(conf, sl_m, tp_m, prog)
+                    return _record_trial(
+                        conf,
+                        sl_m,
+                        tp_m,
+                        prog,
+                        adx_min=adx_min,
+                        ml_threshold=ml_threshold,
+                        max_spread_to_atr=max_spread_atr,
+                    )
 
                 study = optuna.create_study(
                     direction="maximize",

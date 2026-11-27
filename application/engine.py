@@ -786,9 +786,21 @@ class Engine:
                         )
                         return
 
-            # 2. Marché atone / sans volatilité
-            if current_adx < 18.0 and signal.confidence < 0.85:
-                logging.info(f"[Engine] 🛑 Rejet Marché Atone : Manque de volatilité directionnelle sur {symbol} (ADX={current_adx:.1f} < 18, Conf={signal.confidence:.2f}).")
+            # 2. Marché atone / sans volatilité (seuil ADX différencié rebond pur vs tendance)
+            _src = str(getattr(signal, "source", "") or "").upper()
+            _is_pure_rebound = "RSI_MACD" in _src and not any(
+                k in _src for k in ("CONFLUENCE", "SMC", "AMD", "EMA")
+            )
+            _adx_min = float(
+                getattr(Config, "ADX_MIN_REBOUND", 15.0)
+                if _is_pure_rebound
+                else getattr(Config, "ADX_MIN_TREND", 18.0)
+            )
+            if current_adx < _adx_min and signal.confidence < 0.85:
+                logging.info(
+                    f"[Engine] 🛑 Rejet Marché Atone : Manque de volatilité directionnelle sur {symbol} "
+                    f"(ADX={current_adx:.1f} < {_adx_min:.1f}, Conf={signal.confidence:.2f}, Source={signal.source})."
+                )
                 return
 
         except Exception as e:

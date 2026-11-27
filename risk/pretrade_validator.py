@@ -127,16 +127,21 @@ class PreTradeValidator:
                 execution_metrics.record_pretrade_rejection("ROLLOVER_DEAD_ZONE")
                 return False
 
-        # 3.2 Ratio Spread / ATR (coût d'exécution max 15% de l'ATR)
+        # 3.2 Ratio Spread / ATR (configurable par symbole via Config.get_max_spread_to_atr)
         sig_atr = getattr(signal, "atr", None)
         if sig_atr and sig_atr > 0:
             from strategies.base import StrategyBase
             pip_sz = StrategyBase.get_pip_size(sym_canonical)
             atr_pips = float(sig_atr) / pip_sz if pip_sz > 0 else 0.0
-            if atr_pips > 0 and (current_spread_pips / atr_pips) > 0.15:
+            max_spread_to_atr = (
+                float(Config.get_max_spread_to_atr(sym_canonical))
+                if hasattr(Config, "get_max_spread_to_atr")
+                else float(getattr(Config, "MAX_SPREAD_TO_ATR_PCT", 0.30) or 0.30)
+            )
+            if atr_pips > 0 and (current_spread_pips / atr_pips) > max_spread_to_atr:
                 logging.warning(
                     f"[Validator] 🚫 Rejet: Coût Spread/ATR excessif sur {signal.symbol} "
-                    f"({current_spread_pips:.1f}p / {atr_pips:.1f}p = {current_spread_pips/atr_pips:.0%} > 15%)."
+                    f"({current_spread_pips:.1f}p / {atr_pips:.1f}p = {current_spread_pips/atr_pips:.0%} > {max_spread_to_atr:.0%})."
                 )
                 execution_metrics.record_pretrade_rejection("EXCESSIVE_SPREAD_TO_ATR")
                 return False
