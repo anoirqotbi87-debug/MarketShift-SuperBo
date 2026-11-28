@@ -536,3 +536,27 @@ export interface PriceAlertItem {
   isTriggered: boolean;
   createdAt: string;
 }
+
+export interface WfoProposal {
+  job_id?: string;
+  symbol: string;
+  bestParams?: {
+    confThreshold?: number;
+    slMult?: number;
+    tpMult?: number;
+    adxMin?: number;
+    mlThreshold?: number;
+    maxSpreadToAtr?: number;
+  };
+  sl_multiplier?: number;
+  tp_multiplier?: number;
+  ml_confidence_threshold?: number;
+  status: string;
+  proposed_at?: string;
+  approved_at?: string;
+}
+
+export interface WfoProposalResponse {
+  status: string;
+  proposal: WfoProposal | null;
+}
