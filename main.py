@@ -40,7 +40,7 @@ def _sync_active_broker_from_db():
     db = SessionLocal()
     try:
         from infrastructure.models import BrokerAccount
-        from utils.crypto import decrypt_secret
+        from infrastructure.credential_vault import decrypt_secret
         active_acc = db.query(BrokerAccount).filter(BrokerAccount.is_active.is_(True)).first()
         if active_acc is not None:
             pwd = decrypt_secret(active_acc.password_encrypted)
