@@ -724,7 +724,10 @@ def get_ml_latency(api_key: str = Depends(verify_api_key)):
 
 @app.get("/system-health")
 async def get_system_health(api_key: str = Depends(verify_api_key)):
-    import psutil
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
     import time as _time
 
     # Latence MT5 reelle : temps d'un fetch symbol_info_tick si le terminal est branche.
@@ -745,8 +748,8 @@ async def get_system_health(api_key: str = Depends(verify_api_key)):
         "time": datetime.datetime.now().strftime("%H:%M:%S"),
         "latency": mt5_ping,
         "throughput": None,
-        "cpu_usage": psutil.cpu_percent(interval=None),
-        "ram_usage": psutil.virtual_memory().percent
+        "cpu_usage": psutil.cpu_percent(interval=None) if psutil is not None else None,
+        "ram_usage": psutil.virtual_memory().percent if psutil is not None else None,
     }
 
 
