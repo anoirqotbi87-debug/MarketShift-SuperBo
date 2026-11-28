@@ -186,44 +186,48 @@ class OptimizationJobManager:
                         continue
                     entry_price = float(future_df.iloc[0]['open'])
                     atr = float(row['atr'])
-                    if atr <= 0:
+                    if atr <= 0 or sl_m <= 0:
                         continue
 
                     direction = row['ml_direction']
+                    # Dimensionnement normalisé par risque (1% du capital initial par trade sur SL)
+                    # Évite les échelles aberrantes sur XAUUSD / Indices / Crypto (où ATR >> 0.0001)
+                    sl_dist = atr * sl_m
+                    dollar_per_unit = (float(initial_balance) * 0.01) / sl_dist
                     # Coût d'exécution réaliste (spread + slippage ≈ 5% d'ATR)
-                    exec_cost = (atr * 0.05) * 1000.0
+                    exec_cost = (atr * 0.05) * dollar_per_unit
                     pnl = 0.0
 
                     if direction == 1:
-                        sl_price = entry_price - (atr * sl_m)
+                        sl_price = entry_price - sl_dist
                         tp_price = entry_price + (atr * tp_m)
                         hit_sl = (future_df['low'] <= sl_price).idxmax()
                         hit_tp = (future_df['high'] >= tp_price).idxmax()
                         sl_hit = future_df.loc[hit_sl, 'low'] <= sl_price
                         tp_hit = future_df.loc[hit_tp, 'high'] >= tp_price
                         if sl_hit and tp_hit:
-                            pnl = -((atr * sl_m) * 1000.0) if hit_sl < hit_tp else ((atr * tp_m) * 1000.0)
+                            pnl = -(sl_dist * dollar_per_unit) if hit_sl < hit_tp else ((atr * tp_m) * dollar_per_unit)
                         elif sl_hit:
-                            pnl = -((atr * sl_m) * 1000.0)
+                            pnl = -(sl_dist * dollar_per_unit)
                         elif tp_hit:
-                            pnl = (atr * tp_m) * 1000.0
+                            pnl = (atr * tp_m) * dollar_per_unit
                         else:
-                            pnl = (float(future_df.iloc[-1]['close']) - entry_price) * 1000.0
+                            pnl = (float(future_df.iloc[-1]['close']) - entry_price) * dollar_per_unit
                     elif direction == -1:
-                        sl_price = entry_price + (atr * sl_m)
+                        sl_price = entry_price + sl_dist
                         tp_price = entry_price - (atr * tp_m)
                         hit_sl = (future_df['high'] >= sl_price).idxmax()
                         hit_tp = (future_df['low'] <= tp_price).idxmax()
                         sl_hit = future_df.loc[hit_sl, 'high'] >= sl_price
                         tp_hit = future_df.loc[hit_tp, 'low'] <= tp_price
                         if sl_hit and tp_hit:
-                            pnl = -((atr * sl_m) * 1000.0) if hit_sl < hit_tp else ((atr * tp_m) * 1000.0)
+                            pnl = -(sl_dist * dollar_per_unit) if hit_sl < hit_tp else ((atr * tp_m) * dollar_per_unit)
                         elif sl_hit:
-                            pnl = -((atr * sl_m) * 1000.0)
+                            pnl = -(sl_dist * dollar_per_unit)
                         elif tp_hit:
-                            pnl = (atr * tp_m) * 1000.0
+                            pnl = (atr * tp_m) * dollar_per_unit
                         else:
-                            pnl = (entry_price - float(future_df.iloc[-1]['close'])) * 1000.0
+                            pnl = (entry_price - float(future_df.iloc[-1]['close'])) * dollar_per_unit
                     else:
                         continue
 
