@@ -3430,6 +3430,8 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
         SystemReadiness.set_engine_ready(False, "Bascule broker en cours")
         SystemReadiness.set_broker_ready(False, "Bascule broker en cours")
         _engine.state_manager.invalidate_snapshot()
+        if hasattr(_engine, "circuit_breaker") and _engine.circuit_breaker:
+            _engine.circuit_breaker.reset_daily_baseline()
 
         # Connexion immédiate au primaire (pour appliquer le switch maintenant)
         if not new_router.connect():
