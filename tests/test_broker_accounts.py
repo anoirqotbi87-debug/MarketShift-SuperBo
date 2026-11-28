@@ -17,8 +17,9 @@ import os
 import sys
 import tempfile
 
-# Base SQLite isolée AVANT tout import infrastructure.database
+# Base SQLite isolée AVANT tout import infrastructure.config / infrastructure.database
 _TMP_DB = tempfile.mktemp(suffix=".db")
+os.environ["SQLITE_DB_PATH"] = _TMP_DB
 os.environ["SQLALCHEMY_DATABASE_URL"] = f"sqlite:///{_TMP_DB}"
 
 import pytest
