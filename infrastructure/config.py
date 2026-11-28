@@ -198,6 +198,35 @@ class AppConfig(BaseSettings):
             logging.error("Le login MT5 doit être un nombre")
             return 0, password, server
 
+    def apply_broker_credentials(self, broker_name: str, login: int, password: str, server: str) -> dict:
+        """Met à jour dynamiquement les identifiants du broker actif en mémoire et dans os.environ."""
+        import os
+        broker_upper = (broker_name or "").strip().upper()
+        if "XM" in broker_upper:
+            self.ACTIVE_BROKER = "XM"
+            self.XM_LOGIN = str(login)
+            self.XM_PASSWORD = password
+            self.XM_SERVER = server
+            updates = {
+                "ACTIVE_BROKER": "XM",
+                "XM_LOGIN": str(login),
+                "XM_PASSWORD": password,
+                "XM_SERVER": server,
+            }
+        else:
+            self.ACTIVE_BROKER = "EXNESS"
+            self.EXNESS_LOGIN = str(login)
+            self.EXNESS_PASSWORD = password
+            self.EXNESS_SERVER = server
+            updates = {
+                "ACTIVE_BROKER": "EXNESS",
+                "EXNESS_LOGIN": str(login),
+                "EXNESS_PASSWORD": password,
+                "EXNESS_SERVER": server,
+            }
+        os.environ.update(updates)
+        return updates
+
     def get_symbol_sl_multiplier(self, symbol: str) -> float:
         import os
         val = os.getenv(f"ATR_SL_MULTIPLIER_{symbol}")
