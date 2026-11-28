@@ -3515,6 +3515,14 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
             _engine.is_ready = True
             if not was_paused and hasattr(_engine.state_manager, "resume"):
                 _engine.state_manager.resume()
+        elif callable(getattr(_engine, "start", None)):
+            started = bool(await asyncio.to_thread(_engine.start))
+            if started:
+                SystemReadiness.set_engine_ready(True, f"Engine démarré sur #{acc_login} ({acc_server})")
+                _engine.is_ready = True
+            else:
+                SystemReadiness.set_engine_ready(False, "Démarrage Engine échoué après bascule")
+                _engine.is_ready = False
         else:
             SystemReadiness.set_engine_ready(False, "Moteur arrêté après changement de compte; démarrage explicite requis")
             _engine.is_ready = False

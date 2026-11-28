@@ -627,10 +627,10 @@ export async function testBrokerConnection(params: {
   login: number;
   password: string;
 }): Promise<BrokerTestResult | null> {
-  return requestWithTimeout<BrokerTestResult>("/brokers/test-connection", params);
+  return requestWithTimeout<BrokerTestResult>("/brokers/test-connection", params, 10000);
 }
 
-/** Enregistre un compte (persistance chiffrée côté backend), timeout client strict 3s. */
+/** Enregistre un compte (persistance chiffrée côté backend), timeout client 10s. */
 export async function connectBrokerAccount(params: {
   server: string;
   login: number;
@@ -638,7 +638,7 @@ export async function connectBrokerAccount(params: {
   broker_name: string;
   account_type: "DEMO" | "REAL";
 }): Promise<BrokerConnectResponse | null> {
-  return requestWithTimeout<BrokerConnectResponse>("/brokers/connect", params);
+  return requestWithTimeout<BrokerConnectResponse>("/brokers/connect", params, 10000);
 }
 
 /** Bascule le bot sur le compte donné (retourne le détail exact en cas de 403/409/503). */
