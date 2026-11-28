@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  ExternalLink,
   Landmark,
   Loader2,
   Plus,
@@ -70,26 +69,6 @@ function toCard(acc: BrokerAccount): AccountCard {
     currency: acc.currency,
     lastResult: acc.last_result,
   };
-}
-
-/**
- * URL officielle du terminal MetaTrader 5 Web :
- * `https://metatraderweb.app/trade` est le portail officiel MetaTrader WebTrader avec la
- * boîte de dialogue de connexion complète : sélection/recherche de n'importe quel serveur
- * (ex: XMGlobal-MT5 9, Exness, etc.), saisie du login et du mot de passe.
- */
-export function getWebTraderUrl(_brokerName: string, server: string, login: number): string {
-  const params = new URLSearchParams();
-  if (server) {
-    params.set("server", server);
-    params.set("servers", server);
-    params.set("trade_server", server);
-  }
-  if (login) {
-    params.set("login", String(login));
-  }
-  params.set("lang", "fr");
-  return `https://metatraderweb.app/trade?${params.toString()}`;
 }
 
 /**
@@ -458,14 +437,6 @@ function AccountCardView({
           </button>
         )}
         <button
-          onClick={() => window.open(getWebTraderUrl(card.brokerName, card.server, card.login), "_blank")}
-          title="Ouvrir le WebTrader MT5 du courtier"
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-cyan-800 hover:bg-cyan-500/10 hover:text-cyan-300"
-        >
-          <ExternalLink className="h-3.5 w-3.5" />
-          Ouvrir WebTrader
-        </button>
-        <button
           onClick={onDelete}
           title="Supprimer ce compte"
           aria-label="Supprimer ce compte"
@@ -526,7 +497,6 @@ function ConnectModal({
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [isReal, setIsReal] = useState(false);
-  const [openWebTrader, setOpenWebTrader] = useState(true);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<BrokerTestResult | null>(null);
@@ -582,7 +552,6 @@ function ConnectModal({
   };
 
   const handleSave = async () => {
-    // Validation explicite (même erreur que le bouton "Tester").
     if (server.trim() === "" || loginNum <= 0 || password === "") {
       setValidationError(
         "Veuillez renseigner le serveur, le numéro de compte et le mot de passe avant d'enregistrer.",
@@ -590,12 +559,7 @@ function ConnectModal({
       return;
     }
 
-    // Anti-popup : ouvre le WebTrader IMMÉDIATEMENT (avant tout await) pour que
-    // le navigateur n'applique pas son blocage des popups sur appel asynchrone.
     const brokerName = broker === "Custom" ? String(loginNum) : broker;
-    const webTraderUrl = getWebTraderUrl(brokerName, server, loginNum);
-    const newTab = openWebTrader ? window.open(webTraderUrl, "_blank", "noopener,noreferrer") : null;
-
     setSaving(true);
     try {
       const res = await connectBrokerAccount({
@@ -605,18 +569,26 @@ function ConnectModal({
         broker_name: brokerName,
         account_type: isReal ? "REAL" : "DEMO",
       });
-      if (res?.success && res.account) {
-        onSaved(res.account);
-      } else {
+      if (!res?.success || !res.account) {
         notify("err", res?.error || "Échec de l'enregistrement");
+        return;
+      }
+
+      // Bascule immédiate sur MT5 et reprise automatique des analyses
+      const sw = await switchActiveBroker(res.account.id);
+      if (sw?.success) {
+        onSaved(sw.account ?? { ...res.account, is_active: true });
+      } else {
+        notify(
+          "err",
+          sw?.error || "Compte enregistré mais connexion MT5 échouée — vérifiez les identifiants ou cliquez sur Basculer.",
+        );
+        onClose();
       }
     } catch {
-      notify("err", "Backend injoignable — impossible d'enregistrer");
+      notify("err", "Backend injoignable — impossible de connecter le compte");
     } finally {
       setSaving(false);
-      if (openWebTrader && newTab === null) {
-        notify("err", "Pop-up bloquée — autorisez les popups pour ouvrir le WebTrader.");
-      }
     }
   };
 
@@ -758,19 +730,6 @@ function ConnectModal({
             </div>
           </div>
 
-          {/* Ouverture WebTrader */}
-          <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2">
-            <input
-              type="checkbox"
-              checked={openWebTrader}
-              onChange={(e) => setOpenWebTrader(e.target.checked)}
-              className="h-4 w-4 accent-cyan-600"
-            />
-            <span className="text-xs text-zinc-300">
-              Ouvrir le WebTrader MT5 dans un nouvel onglet après la connexion
-            </span>
-          </label>
-
           {/* Erreur de validation (champs manquants) */}
           {validationError && (
             <div className="rounded-md border border-rose-800 bg-rose-950/40 px-3 py-2 text-[11px] text-rose-300">
@@ -793,10 +752,10 @@ function ConnectModal({
                     ✅ Compte validé — Ping {testResult.ping_ms} ms ·{" "}
                     {testResult.balance != null
                       ? `Solde ${testResult.balance.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${testResult.currency ?? ""} · Levier 1:${testResult.leverage ?? "—"}`
-                      : "fonds lus directement dans le WebTrader"}
+                      : "connexion MT5 validée"}
                   </span>
                 ) : (
-                  <span>✅ {testResult.note || "Compte validé en mode WebTrader"}</span>
+                  <span>✅ {testResult.note || "Compte validé sur MT5"}</span>
                 )
               ) : (
                 <span>❌ {testResult.error || "Échec de connexion"}</span>
@@ -830,7 +789,7 @@ function ConnectModal({
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-500 disabled:opacity-50"
             >
               {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-              {saving ? "Enregistrement…" : "Enregistrer et Connecter"}
+              {saving ? "Connexion MT5…" : "Enregistrer et Connecter"}
             </button>
           </div>
 

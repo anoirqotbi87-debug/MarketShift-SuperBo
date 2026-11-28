@@ -645,7 +645,7 @@ export async function connectBrokerAccount(params: {
 export async function switchActiveBroker(accountId: number): Promise<BrokerSwitchResponse | null> {
   const controller = new AbortController();
   const timer =
-    typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 12000) : null;
+    typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 90000) : null;
   try {
     const key = getApiKey();
     const res = await fetch(`${currentApiUrl}/brokers/switch-active`, {
