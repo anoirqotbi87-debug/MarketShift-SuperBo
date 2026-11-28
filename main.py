@@ -35,8 +35,35 @@ Base.metadata.create_all(bind=engine)
 
 # La configuration de logging a été déplacée au début du fichier.
 
+def _sync_active_broker_from_db():
+    """Charge le compte broker marqué actif en base SQLite au démarrage."""
+    db = SessionLocal()
+    try:
+        from infrastructure.models import BrokerAccount
+        from utils.crypto import decrypt_secret
+        active_acc = db.query(BrokerAccount).filter(BrokerAccount.is_active.is_(True)).first()
+        if active_acc is not None:
+            pwd = decrypt_secret(active_acc.password_encrypted)
+            if pwd:
+                Config.apply_broker_credentials(
+                    active_acc.broker_name,
+                    int(active_acc.login or 0),
+                    pwd,
+                    str(active_acc.server or "").strip(),
+                )
+                logging.info(
+                    f"[Startup] Compte actif chargé depuis la base: {active_acc.broker_name} "
+                    f"#{active_acc.login} ({active_acc.server})"
+                )
+    except Exception as exc:
+        logging.warning(f"[Startup] Chargement compte actif SQLite ignoré: {exc}")
+    finally:
+        db.close()
+
+
 def main():
     logging.info(f"=== Démarrage MarketShift SuperBot V2.0 ({Config.ENVIRONMENT}) ===")
+    _sync_active_broker_from_db()
     
     # Routeur Multi-Courtiers / Connecteur selon BROKER_MODE
     from infrastructure.broker_router import create_connector_from_config

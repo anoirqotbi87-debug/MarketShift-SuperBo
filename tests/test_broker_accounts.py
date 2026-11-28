@@ -374,7 +374,8 @@ def test_second_account_standby(engine):
     assert active == []
 
 
-def test_switch_active_rejects_real_account(engine):
+def test_switch_active_rejects_real_account(engine, monkeypatch):
+    monkeypatch.setattr(server.Config, "ALLOW_REAL_TRADING", False)
     server._broker_test_connection = _sim_success
     r1 = _run(
         connect_broker_account(
@@ -397,16 +398,19 @@ def test_switch_active_rejects_real_account(engine):
     assert len(active) == 1 and active[0]["login"] == 111
 
 
-def test_switch_active_rejects_demo_identity_not_matching_runtime_config(engine):
+def test_switch_active_updates_config_and_allows_different_demo_identity(engine):
     server._broker_test_connection = _sim_success
     target = _run(
         connect_broker_account(
-            BrokerConnectRequest(server="S2", login=222, password="p2", broker_name="B", account_type="DEMO")
+            BrokerConnectRequest(server="FakeDemoServer", login=222, password="p2", broker_name="XM", account_type="DEMO")
         )
     )
-    with pytest.raises(Exception):
-        _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
-    assert server._engine.connector is None
+    result = _run(switch_active_broker(BrokerSwitchRequest(account_id=target["account"]["id"])))
+    assert result["success"] is True
+    assert result["account"]["login"] == 222
+    assert server.Config.ACTIVE_BROKER == "XM"
+    assert server.Config.XM_LOGIN == "222"
+    assert server.Config.XM_SERVER == "FakeDemoServer"
 
 
 def test_switch_snapshot_failure_restores_runtime_references_and_disconnects_candidate(engine, monkeypatch):
@@ -568,7 +572,8 @@ def test_switch_persists_target_only_after_validated_demo_snapshot(engine, monke
     assert len(active) == 1 and active[0]["login"] == 222
 
 
-def test_switch_failure_restores_active(engine):
+def test_switch_failure_restores_active(engine, monkeypatch):
+    monkeypatch.setattr(server.Config, "ALLOW_REAL_TRADING", False)
     server._broker_test_connection = _sim_success
     r1 = _run(
         connect_broker_account(
@@ -657,16 +662,23 @@ async def _sim_success(server_name: str, login: int, password: str) -> dict:
 async def _sim_failure(server_name: str, login: int, password: str) -> dict:
     return {"success": False, "error": "auth refused"}
 
-def test_switch_active_refuses_while_engine_is_running(engine):
+def test_switch_active_live_while_engine_is_running_resumes_and_updates_config(engine):
     server._broker_test_connection = _sim_success
     account = _run(
         connect_broker_account(
-            BrokerConnectRequest(server="S1", login=111, password="p1", broker_name="A", account_type="DEMO")
+            BrokerConnectRequest(server="FakeDemoServer", login=222, password="p1", broker_name="Exness", account_type="DEMO")
         )
     )
     engine.running = True
+    engine.state_manager.is_paused = False
+    engine.state_manager.pause = lambda: setattr(engine.state_manager, "is_paused", True)
+    engine.state_manager.resume = lambda: setattr(engine.state_manager, "is_paused", False)
 
-    with pytest.raises(Exception):
-        _run(switch_active_broker(BrokerSwitchRequest(account_id=account["account"]["id"])))
+    result = _run(switch_active_broker(BrokerSwitchRequest(account_id=account["account"]["id"])))
 
-    assert engine.connector is None
+    assert result["success"] is True
+    assert engine.connector is FakeRouter.instances[-1]
+    assert engine.is_ready is True
+    assert engine.state_manager.is_paused is False
+    assert server.Config.EXNESS_LOGIN == "222"
+    assert server.Config.EXNESS_SERVER == "FakeDemoServer"

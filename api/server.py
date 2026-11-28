@@ -3318,12 +3318,13 @@ async def switch_active_broker(req: BrokerSwitchRequest, api_key: str = Depends(
         _broker_account_transition_lock.release()
 
 async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
-    """Prépare un compte démo configuré lorsque le moteur est arrêté; aucune bascule à chaud."""
+    """Bascule le bot sur le compte cible (à chaud via pause atomique si moteur actif, ou à froid)."""
     global _engine
     if not _engine:
         raise HTTPException(status_code=503, detail="Engine offline")
-    if getattr(_engine, "running", False) is True:
-        raise HTTPException(status_code=409, detail="Arrêtez le moteur avant de changer de compte; la bascule à chaud est désactivée par sécurité")
+
+    was_running = bool(getattr(_engine, "running", False) is True)
+    was_paused = bool(getattr(getattr(_engine, "state_manager", None), "is_paused", False))
 
     # Conserver les références runtime précédentes pour un rollback cohérent.
     previous_runtime_connector = _engine.connector
@@ -3346,22 +3347,26 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
 
         # Valeurs locales conservées après fermeture de session DB.
         acc_id = acc.id
+        acc_broker_name = str(acc.broker_name or "Exness").strip()
         acc_server = str(acc.server or "").strip()
         acc_login = int(acc.login or 0)
         acc_type = str(acc.account_type or "").strip().upper()
         allow_real = bool(getattr(Config, "ALLOW_REAL_TRADING", False))
-        expected_login, _expected_password, expected_server = Config.get_broker_credentials()
         if acc_type != "DEMO" and not (allow_real and acc_type == "REAL"):
             raise HTTPException(
                 status_code=403,
                 detail="Fail-Closed: seuls les comptes explicitement DEMO peuvent être activés (activez ALLOW_REAL_TRADING=true pour un compte REAL)",
             )
-        if acc_login != int(expected_login or 0) or acc_server.casefold() != str(expected_server or "").strip().casefold():
-            raise HTTPException(status_code=409, detail="Fail-Closed: le compte cible ne correspond pas à l'identité broker autorisée dans la configuration active")
 
         account_public = _broker_public_dict(acc)
     finally:
         db.close()
+
+    if was_running and not was_paused:
+        if hasattr(_engine, "pause_trading"):
+            _engine.pause_trading()
+        elif hasattr(_engine, "state_manager") and hasattr(_engine.state_manager, "pause"):
+            _engine.state_manager.pause()
 
     def _restore_runtime_state(candidate_router=None):
         """Restaure les références runtime sans réautoriser le trading."""
@@ -3465,11 +3470,8 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
             except Exception as disconnect_error:
                 logging.warning(f"[Broker] Ancien routeur non déconnecté après switch validé: {disconnect_error}")
 
-        SystemReadiness.set_broker_ready(True, "Compte démo cible connecté et récupéré; redémarrage Engine requis")
-        SystemReadiness.set_engine_ready(False, "Moteur arrêté après changement de compte; redémarrage explicite requis")
-        _engine.is_ready = False
-
-        # Persist only after runtime connection and the demo snapshot have passed validation.
+        # Persist only after runtime connection and the account snapshot have passed validation.
+        snap_acc = getattr(_engine.state_manager, "account", None)
         db_commit = SessionLocal()
         try:
             from infrastructure.models import BrokerAccount
@@ -3478,12 +3480,44 @@ async def _switch_active_broker_locked(req: BrokerSwitchRequest, api_key: str):
             if target_record is None:
                 raise RuntimeError("Le compte cible a disparu avant la validation persistée")
             target_record.is_active = True
+            if snap_acc is not None:
+                target_record.balance = float(getattr(snap_acc, "balance", target_record.balance) or 0.0)
+                target_record.equity = float(getattr(snap_acc, "equity", target_record.equity) or 0.0)
+                target_record.currency = str(getattr(snap_acc, "currency", target_record.currency) or "USD")
+                target_record.last_result = "Connecté · Actif"
             db_commit.commit()
+            account_public = _broker_public_dict(target_record)
         except Exception:
             db_commit.rollback()
             raise
         finally:
             db_commit.close()
+
+        # Synchroniser Config en mémoire + .env (hors exécution pytest) pour persistance au redémarrage.
+        if hasattr(Config, "apply_broker_credentials"):
+            import os as _os
+            env_updates = Config.apply_broker_credentials(acc_broker_name, acc_login, password, acc_server)
+            if not _os.getenv("PYTEST_CURRENT_TEST"):
+                try:
+                    atomic_update_env(env_updates, env_path=".env")
+                except Exception as env_err:
+                    logging.warning(f"[Broker] Écriture .env ignorée après switch validé: {env_err}")
+
+        if hasattr(_engine, "circuit_breaker") and _engine.circuit_breaker:
+            try:
+                _engine.circuit_breaker.reset_daily_baseline()
+            except Exception as cb_err:
+                logging.warning(f"[Broker] Reset baseline CircuitBreaker ignoré: {cb_err}")
+
+        SystemReadiness.set_broker_ready(True, f"Compte #{acc_login} ({acc_server}) connecté")
+        if was_running:
+            SystemReadiness.set_engine_ready(True, f"Engine actif sur #{acc_login} ({acc_server})")
+            _engine.is_ready = True
+            if not was_paused and hasattr(_engine.state_manager, "resume"):
+                _engine.state_manager.resume()
+        else:
+            SystemReadiness.set_engine_ready(False, "Moteur arrêté après changement de compte; démarrage explicite requis")
+            _engine.is_ready = False
 
         _engine._broker_transitioning = False
 

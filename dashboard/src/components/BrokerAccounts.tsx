@@ -97,7 +97,7 @@ export function getWebTraderUrl(_brokerName: string, server: string, login: numb
  * Le mot de passe est uniquement saisi dans le modal d'enregistrement et transmis
  * au backend (chiffré TLS, persisté chiffré). Il n'est jamais stocké côté frontend.
  */
-export default function BrokerAccounts({ accountInfo, embedded = false, engineRunning = false }: BrokerAccountsProps) {
+export default function BrokerAccounts({ accountInfo, embedded = false }: BrokerAccountsProps) {
   const [accounts, setAccounts] = useState<AccountCard[]>([]);
   const [backendUp, setBackendUp] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -131,14 +131,28 @@ export default function BrokerAccounts({ accountInfo, embedded = false, engineRu
   }, [refresh]);
 
   const handleSwitch = async (card: AccountCard) => {
+    if (
+      card.accountType === "REAL" &&
+      !window.confirm(`Basculer en trading RÉEL sur ${card.brokerName} #${card.login} (${card.server}) ?`)
+    ) {
+      return;
+    }
     setAccounts((prev) => prev.map((a) => (a.id === card.id ? { ...a, busy: "switch" } : a)));
     try {
       const res = await switchActiveBroker(card.id);
       if (res?.success) {
-        notify("ok", `Bot basculé sur ${card.brokerName} #${card.login}`);
+        notify("ok", `Bot basculé et actif sur ${card.brokerName} #${card.login}`);
         setAccounts((prev) =>
-          prev.map((a) => ({ ...a, isActive: a.id === card.id, busy: null })),
+          prev.map((a) => ({
+            ...a,
+            isActive: a.id === card.id,
+            balance: a.id === card.id && res.account ? res.account.balance : a.balance,
+            equity: a.id === card.id && res.account ? res.account.equity : a.equity,
+            currency: a.id === card.id && res.account ? res.account.currency : a.currency,
+            busy: null,
+          })),
         );
+        void refresh(true);
       } else {
         notify("err", res?.error || "Échec de la bascule");
         setAccounts((prev) => prev.map((a) => (a.busy === "switch" ? { ...a, busy: null } : a)));
@@ -284,7 +298,7 @@ export default function BrokerAccounts({ accountInfo, embedded = false, engineRu
               : "Aucun autre compte broker enregistré."}
           </p>
           <p className="max-w-md text-xs leading-relaxed text-zinc-600">
-            Pour changer de compte en production, arrêtez le moteur puis mettez à jour <code>.env</code> avant de relancer.
+            Ajoutez un compte ci-dessus pour pouvoir basculer de compte ou de courtier automatiquement en un clic.
           </p>
         </div>
       ) : (
@@ -293,7 +307,6 @@ export default function BrokerAccounts({ accountInfo, embedded = false, engineRu
             <AccountCardView
               key={card.id}
               card={card}
-              engineRunning={engineRunning}
               onSwitch={() => void handleSwitch(card)}
               onDelete={() => void handleDelete(card)}
             />
@@ -372,12 +385,10 @@ function SummaryStat({
 
 function AccountCardView({
   card,
-  engineRunning,
   onSwitch,
   onDelete,
 }: {
   card: AccountCard;
-  engineRunning: boolean;
   onSwitch: () => void;
   onDelete: () => void;
 }) {
@@ -430,14 +441,10 @@ function AccountCardView({
         ) : (
           <button
             onClick={onSwitch}
-            disabled={card.busy === "switch" || engineRunning}
-            title={
-              engineRunning
-                ? "Arrêtez le moteur et mettez à jour .env avant de basculer de compte (bascule à chaud verrouillée par sécurité)."
-                : "Basculer sur ce compte"
-            }
+            disabled={card.busy === "switch"}
+            title="Basculer automatiquement sur ce compte"
             className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-              card.busy === "switch" || engineRunning
+              card.busy === "switch"
                 ? "border-zinc-700 bg-zinc-800 text-zinc-400"
                 : "border-cyan-800 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20"
             }`}
@@ -447,11 +454,7 @@ function AccountCardView({
             ) : (
               <Server className="h-3.5 w-3.5" />
             )}
-            {card.busy === "switch"
-              ? "Bascule…"
-              : engineRunning
-                ? "Bascule verrouillée (moteur actif)"
-                : "Basculer sur ce compte"}
+            {card.busy === "switch" ? "Bascule…" : "Basculer sur ce compte"}
           </button>
         )}
         <button
