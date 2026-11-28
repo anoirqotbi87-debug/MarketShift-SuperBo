@@ -697,3 +697,20 @@ export async function deleteBrokerAccount(accountId: number): Promise<{ success?
     method: "DELETE",
   });
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// Walk-Forward Optimization (WFO) — proposition en attente & approbation
+// ────────────────────────────────────────────────────────────────────────────
+
+export async function fetchWfoProposal(): Promise<import("@/types/trading").WfoProposalResponse | null> {
+  return request<import("@/types/trading").WfoProposalResponse>("/wfo/proposal");
+}
+
+export async function approveWfoProposal(): Promise<{
+  success?: boolean;
+  proposal?: import("@/types/trading").WfoProposal;
+  error?: string;
+  detail?: string;
+} | null> {
+  return requestWithTimeout("/wfo/approve", {}, 15000);
+}

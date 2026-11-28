@@ -2,21 +2,23 @@
 
 import dynamic from "next/dynamic";
 import { startTransition, useCallback, useEffect, useState } from "react";
-import { ShieldAlert, X } from "lucide-react";
+import { CheckCircle2, ShieldAlert, Sparkles, X } from "lucide-react";
 import Header from "@/components/Header";
 import KpiGrid from "@/components/KpiGrid";
 import ActivePositions from "@/components/ActivePositions";
 import TelemetryConsole from "@/components/TelemetryConsole";
 import Sidebar, { type DashboardView } from "@/components/Sidebar";
 import {
+  approveWfoProposal,
   fetchBenchmarkCurve,
   fetchEquityCurve,
   fetchKpiMetrics,
   fetchSettings,
+  fetchWfoProposal,
   subscribeAuthError,
 } from "@/lib/api";
 import { useMarketShiftWS } from "@/hooks/useMarketShiftWS";
-import type { EquityPoint, KpiMetrics, WsSnapshot } from "@/types/trading";
+import type { EquityPoint, KpiMetrics, WfoProposal, WsSnapshot } from "@/types/trading";
 
 const ViewLoader = () => (
   <div className="card flex min-h-[260px] items-center justify-center font-mono text-xs text-zinc-500">
@@ -91,6 +93,9 @@ export default function DashboardPage() {
   const [loadingChart, setLoadingChart] = useState(true);
   const [authErrorStatus, setAuthErrorStatus] = useState<number | null>(null);
   const [authBannerDismissed, setAuthBannerDismissed] = useState(false);
+  const [wfoProposal, setWfoProposal] = useState<WfoProposal | null>(null);
+  const [wfoApproving, setWfoApproving] = useState(false);
+  const [wfoNotice, setWfoNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const handleSelectView = useCallback((nextView: DashboardView) => {
     startTransition(() => setView(nextView));
@@ -116,12 +121,13 @@ export default function DashboardPage() {
     const load = async () => {
       if (typeof document !== "undefined" && document.hidden) return;
       try {
-        const [e1d, e1m, benchRaw, k, settings] = await Promise.all([
+        const [e1d, e1m, benchRaw, k, settings, wfoRes] = await Promise.all([
           fetchEquityCurve("1D"),
           fetchEquityCurve("1M"),
           fetchBenchmarkCurve("1D"),
           fetchKpiMetrics(),
           fetchSettings(),
+          fetchWfoProposal(),
         ]);
         if (cancelled) return;
         setEquity1D(e1d);
@@ -137,6 +143,11 @@ export default function DashboardPage() {
         setKpi(k);
         if (settings?.max_concurrent_trades) {
           setMaxConcurrentTrades(settings.max_concurrent_trades);
+        }
+        if (wfoRes && wfoRes.status === "pending_approval" && wfoRes.proposal) {
+          setWfoProposal(wfoRes.proposal);
+        } else if (wfoRes) {
+          setWfoProposal(null);
         }
       } catch {
         // silencieux : le WS garde l'UI vivante même si REST échoue.
@@ -207,6 +218,77 @@ export default function DashboardPage() {
                   onClick={() => setAuthBannerDismissed(true)}
                   aria-label="Fermer l'alerte"
                   className="rounded p-1 text-amber-300/80 hover:bg-amber-500/20 hover:text-amber-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {wfoProposal && wfoProposal.status === "pending_approval" && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-xs text-cyan-100">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 shrink-0 text-cyan-400" />
+                  <span>
+                    <strong>WFO terminé ({wfoProposal.symbol})</strong> — Paramètres proposés :{" "}
+                    <code className="rounded bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[11px] text-cyan-300">
+                      SL {Number(wfoProposal.sl_multiplier ?? wfoProposal.bestParams?.slMult ?? 2).toFixed(1)}x
+                    </code>{" "}
+                    ·{" "}
+                    <code className="rounded bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[11px] text-cyan-300">
+                      TP {Number(wfoProposal.tp_multiplier ?? wfoProposal.bestParams?.tpMult ?? 3).toFixed(1)}x
+                    </code>{" "}
+                    ·{" "}
+                    <code className="rounded bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[11px] text-cyan-300">
+                      Conf {Math.round(Number(wfoProposal.bestParams?.confThreshold ?? ((wfoProposal.ml_confidence_threshold ?? 0.58) * 100)))}%
+                    </code>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={wfoApproving}
+                  onClick={async () => {
+                    setWfoApproving(true);
+                    setWfoNotice(null);
+                    try {
+                      const res = await approveWfoProposal();
+                      if (res?.success) {
+                        setWfoProposal(null);
+                        setWfoNotice({
+                          ok: true,
+                          text: `WFO (${res.proposal?.symbol ?? wfoProposal.symbol}) approuvé et appliqué au bot (.env + runtime).`,
+                        });
+                      } else {
+                        setWfoNotice({
+                          ok: false,
+                          text: res?.detail || res?.error || "Échec d'approbation WFO.",
+                        });
+                      }
+                    } finally {
+                      setWfoApproving(false);
+                      setTimeout(() => setWfoNotice(null), 6000);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition-colors hover:bg-cyan-400 disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {wfoApproving ? "Application…" : "Approuver & Appliquer WFO"}
+                </button>
+              </div>
+            )}
+
+            {wfoNotice && (
+              <div
+                className={`flex items-center justify-between gap-2 rounded-lg border px-4 py-2 text-xs ${
+                  wfoNotice.ok
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                    : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                }`}
+              >
+                <span>{wfoNotice.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setWfoNotice(null)}
+                  className="rounded p-0.5 opacity-70 hover:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
