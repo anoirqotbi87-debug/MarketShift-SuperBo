@@ -13,7 +13,7 @@ import { getConnection, getApiKey, notifyAuthError } from "@/lib/api";
  * - Garde-fou : ignore les messages "ping" / malformés.
  */
 
-const WS_FALLBACK = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8000/ws";
+const WS_FALLBACK = process.env.NEXT_PUBLIC_WS_URL ?? "ws://127.0.0.1:8000/ws";
 
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
 

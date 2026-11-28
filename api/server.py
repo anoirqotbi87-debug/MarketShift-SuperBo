@@ -2598,28 +2598,31 @@ async def run_historical_backtest(
                 return {"error": "Moteur non initialisé et aucun fichier CSV fourni."}
             bars = max(100, min(int(num_bars or 2000), 100000))
             tf = Config.parse_timeframe(timeframe or "M15")
-            df = _engine.connector.get_historical_data(symbol, tf, bars)
+            df = await asyncio.to_thread(_engine.connector.get_historical_data, symbol, tf, bars)
             if df is None or df.empty:
                 return {"error": f"Aucune bougie historique MT5 disponible pour {symbol} ({timeframe})."}
             df.columns = [str(c).strip().lower() for c in df.columns]
             
-        # Lancer le backtest
+        # Lancer le backtest sans bloquer la boucle événementielle FastAPI
         from application.backtester import Backtester
-        
-        logging.info(f"[API] Lancement Backtest ({data_source}) pour {symbol} sur {len(df)} bougies.")
-        tester = Backtester(initial_balance=initial_capital)
-        report = tester.run(df, symbol)
-        if isinstance(report, dict):
-            report.setdefault("source", data_source)
-            report.setdefault("bars_count", len(df))
-            if "monteCarlo" not in report:
-                cb_lim = float(getattr(Config, "MAX_DAILY_LOSS_PCT", 0.05) or 0.05)
-                report["monteCarlo"] = _compute_monte_carlo(
-                    report.get("trades") or [],
-                    float(initial_capital or 1000.0),
-                    cb_limit_pct=cb_lim,
-                )
-        return report
+
+        def _execute_backtest_sync():
+            logging.info(f"[API] Lancement Backtest ({data_source}) pour {symbol} sur {len(df)} bougies.")
+            tester = Backtester(initial_balance=initial_capital)
+            report = tester.run(df, symbol)
+            if isinstance(report, dict):
+                report.setdefault("source", data_source)
+                report.setdefault("bars_count", len(df))
+                if "monteCarlo" not in report:
+                    cb_lim = float(getattr(Config, "MAX_DAILY_LOSS_PCT", 0.05) or 0.05)
+                    report["monteCarlo"] = _compute_monte_carlo(
+                        report.get("trades") or [],
+                        float(initial_capital or 1000.0),
+                        cb_limit_pct=cb_lim,
+                    )
+            return report
+
+        return await asyncio.to_thread(_execute_backtest_sync)
         
     except HTTPException:
         raise

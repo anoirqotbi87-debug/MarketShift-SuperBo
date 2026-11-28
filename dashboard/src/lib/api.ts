@@ -47,8 +47,8 @@ export function sanitizeEndpointUrl(raw: string | undefined, fallback: string): 
   return extracted || fallback;
 }
 
-const ENV_API_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_API_URL, "http://localhost:8000");
-const ENV_WS_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_WS_URL, "ws://localhost:8000/ws");
+const ENV_API_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_API_URL, "http://127.0.0.1:8000");
+const ENV_WS_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_WS_URL, "ws://127.0.0.1:8000/ws");
 const STORAGE_KEY = "marketshift.connection";
 const API_KEY_STORAGE_KEY = "marketshift.apikey";
 export const DEFAULT_API_KEY = "";
@@ -81,15 +81,15 @@ const API_KEY = process.env.NEXT_PUBLIC_API_KEY || "";
 
 /** Profil provenant des variables d'environnement (.env) — défaut de build. */
 const ENV_PROFILE: ConnectionProfile = {
-  label: ENV_API_URL.includes("localhost") ? "Env (localhost)" : "Env (public)",
+  label: ENV_API_URL.includes("localhost") || ENV_API_URL.includes("127.0.0.1") ? "Env (127.0.0.1)" : "Env (public)",
   apiUrl: ENV_API_URL,
   wsUrl: ENV_WS_URL,
 };
 
 const LOCAL_PROFILE: ConnectionProfile = {
-  label: "Local (localhost:8000)",
-  apiUrl: "http://localhost:8000",
-  wsUrl: "ws://localhost:8000/ws",
+  label: "Local (127.0.0.1:8000)",
+  apiUrl: "http://127.0.0.1:8000",
+  wsUrl: "ws://127.0.0.1:8000/ws",
 };
 
 const DEFAULT_PROFILES: ConnectionProfile[] =
@@ -119,8 +119,8 @@ let currentWsUrl = ENV_WS_URL;
 export function setConnection(profile: ConnectionProfile): ConnectionProfile {
   const cleanProfile: ConnectionProfile = {
     ...profile,
-    apiUrl: sanitizeEndpointUrl(profile.apiUrl, "http://localhost:8000"),
-    wsUrl: sanitizeEndpointUrl(profile.wsUrl, "ws://localhost:8000/ws"),
+    apiUrl: sanitizeEndpointUrl(profile.apiUrl, "http://127.0.0.1:8000"),
+    wsUrl: sanitizeEndpointUrl(profile.wsUrl, "ws://127.0.0.1:8000/ws"),
   };
   currentApiUrl = cleanProfile.apiUrl;
   currentWsUrl = cleanProfile.wsUrl;
@@ -641,41 +641,49 @@ export async function connectBrokerAccount(params: {
   return requestWithTimeout<BrokerConnectResponse>("/brokers/connect", params, 10000);
 }
 
-/** Bascule le bot sur le compte donné (retourne le détail exact en cas de 403/409/503). */
+/** Bascule le bot sur le compte donné (retourne le détail exact en cas de 403/409/503, avec retry court sur 409). */
 export async function switchActiveBroker(accountId: number): Promise<BrokerSwitchResponse | null> {
   const controller = new AbortController();
   const timer =
     typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 90000) : null;
   try {
     const key = getApiKey();
-    const res = await fetch(`${currentApiUrl}/brokers/switch-active`, {
-      method: "POST",
-      signal: controller.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...(key ? { "X-API-Key": key } : {}),
-      },
-      body: JSON.stringify({ account_id: accountId }),
-    });
-    let payload: { success?: boolean; error?: string; detail?: string; account?: BrokerAccount } | null = null;
-    try {
-      payload = await res.json();
-    } catch {
-      payload = null;
-    }
-    if (res.status === 401) {
-      setAuthErrorStatus(401);
-      return { success: false, error: payload?.detail || "Clé API manquante ou invalide (HTTP 401)" };
-    }
-    if (!res.ok) {
-      const detail = payload?.detail || payload?.error || `HTTP ${res.status}`;
-      if (res.status === 403 && !detail.toLowerCase().includes("demo")) {
-        setAuthErrorStatus(403);
+    const maxAttempts = 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const res = await fetch(`${currentApiUrl}/brokers/switch-active`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          ...(key ? { "X-API-Key": key } : {}),
+        },
+        body: JSON.stringify({ account_id: accountId }),
+      });
+      if (res.status === 409 && attempt < maxAttempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
       }
-      return { success: false, error: detail };
+      let payload: { success?: boolean; error?: string; detail?: string; account?: BrokerAccount } | null = null;
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
+      if (res.status === 401) {
+        setAuthErrorStatus(401);
+        return { success: false, error: payload?.detail || "Clé API manquante ou invalide (HTTP 401)" };
+      }
+      if (!res.ok) {
+        const detail = payload?.detail || payload?.error || `HTTP ${res.status}`;
+        if (res.status === 403 && !detail.toLowerCase().includes("demo")) {
+          setAuthErrorStatus(403);
+        }
+        return { success: false, error: detail };
+      }
+      setAuthErrorStatus(null);
+      return (payload as BrokerSwitchResponse) ?? { success: false, error: "Réponse invalide du serveur" };
     }
-    setAuthErrorStatus(null);
-    return (payload as BrokerSwitchResponse) ?? { success: false, error: "Réponse invalide du serveur" };
+    return { success: false, error: "Bascule broker interrompue après tentatives 409" };
   } catch {
     return null;
   } finally {
