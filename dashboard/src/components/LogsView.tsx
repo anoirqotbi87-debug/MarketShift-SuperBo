@@ -102,6 +102,14 @@ export default function LogsView({ logs }: LogsViewProps) {
             {f} {counts[f] > 0 && <span className="opacity-60">({counts[f]})</span>}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={() => setBuffer([])}
+          className="ml-auto px-2.5 py-1 rounded text-[11px] font-medium border border-slate-700/70 bg-slate-900/70 text-slate-300 hover:text-white hover:border-slate-500 transition-colors"
+          title="Vider les logs affichés"
+        >
+          Effacer
+        </button>
       </div>
 
       <div className="flex-1 space-y-1 overflow-y-auto pr-1 font-mono text-[10px] leading-relaxed">
