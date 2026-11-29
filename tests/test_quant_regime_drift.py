@@ -1,8 +1,8 @@
 import numpy as np
 import pandas as pd
-import pytest
 
 from ml.drift_monitor import (
+    CYCLICAL_TIME_FEATURES,
     compute_brier_score,
     compute_feature_quantiles,
     compute_psi,
@@ -131,6 +131,48 @@ class TestDriftMonitor:
 
         assert compute_psi(edges, np.zeros((5, 2)), cols) == {}
         assert compute_psi({}, same_X, cols) == {}
+
+    def test_compute_psi_excludes_cyclical_time_features_by_default(self):
+        assert {"hour_sin", "hour_cos"} <= CYCLICAL_TIME_FEATURES
+        rng = np.random.default_rng(123)
+        cols = ["rsi", "hour_sin", "hour_cos", "atr_norm"]
+
+        # Distribution d'entraînement sur 24h complètes
+        train_hours = np.linspace(0.0, 24.0, 600, endpoint=False)
+        train_X = np.column_stack(
+            [
+                rng.normal(50.0, 10.0, size=600),
+                np.sin(2.0 * np.pi * train_hours / 24.0),
+                np.cos(2.0 * np.pi * train_hours / 24.0),
+                rng.normal(0.001, 0.0002, size=600),
+            ]
+        )
+        edges = compute_feature_quantiles(train_X, cols, n_bins=5)
+
+        # Fenêtre live partielle de 10h (ex: 120 bougies M5 entre 14h et 24h)
+        live_hours = np.linspace(14.0, 22.0, 120, endpoint=False)
+        live_X = np.column_stack(
+            [
+                rng.normal(50.0, 10.0, size=120),
+                np.sin(2.0 * np.pi * live_hours / 24.0),
+                np.cos(2.0 * np.pi * live_hours / 24.0),
+                rng.normal(0.001, 0.0002, size=120),
+            ]
+        )
+
+        # Par défaut : hour_sin et hour_cos sont exclus (pas de faux positif PSI)
+        psi_default = compute_psi(edges, live_X, cols)
+        assert set(psi_default.keys()) == {"rsi", "atr_norm"}
+        assert max(psi_default.values()) < 0.25
+
+        # Si l'appelant désactive explicitement l'exclusion, le biais temporel apparaît
+        psi_all = compute_psi(edges, live_X, cols, excluded_features=())
+        assert set(psi_all.keys()) == set(cols)
+        assert psi_all["hour_sin"] > 0.25
+
+        # Exclusion personnalisée
+        psi_custom = compute_psi(edges, live_X, cols, excluded_features={"rsi", "hour_sin", "hour_cos"})
+        assert set(psi_custom.keys()) == {"atr_norm"}
 
     def test_compute_brier_score(self):
         assert compute_brier_score([], []) == 0.25
