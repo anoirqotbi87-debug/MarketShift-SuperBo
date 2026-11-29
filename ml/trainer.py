@@ -495,6 +495,9 @@ class MLTrainer:
             # Équilibrage des classes (Anti Perma-Bull)
             num_pos = np.sum(y_train == 1)
             num_neg = np.sum(y_train == 0)
+            if num_pos == 0 or num_neg == 0:
+                logging.warning("[MLTrainer] Dataset mono-classe détecté — ré-entraînement annulé.")
+                return False
             scale_pos_weight = float(num_neg) / float(num_pos) if num_pos > 0 else 1.0
 
             # 1. Optimisation XGBoost (Optuna TPE sur TimeSeriesSplit purgé, fallback GridSearchCV)
@@ -519,6 +522,8 @@ class MLTrainer:
                     }
                     fold_scores = []
                     for tr_idx, val_idx in tscv.split(X_train_s):
+                        if len(np.unique(y_train[tr_idx])) < 2:
+                            continue
                         clf = XGBClassifier(
                             **params,
                             eval_metric='logloss',
