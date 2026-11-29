@@ -1,14 +1,20 @@
 """Monitoring MLOps anti-drift : Population Stability Index (PSI) et Brier Score glissant."""
 
-from typing import Dict, List, Sequence
+from collections.abc import Collection, Sequence
+
 import numpy as np
 
+# Les features temporelles cycliques (heure du jour) créent systématiquement un faux
+# positif PSI sur une fenêtre glissante < 24h (ex: 120 bougies M5 = 10h) comparée aux
+# quantiles d'entraînement couvrant 24h. Elles sont donc exclues par défaut du PSI.
+CYCLICAL_TIME_FEATURES: frozenset[str] = frozenset({"hour_sin", "hour_cos"})
 
-def compute_feature_quantiles(X: np.ndarray, feature_columns: Sequence[str], n_bins: int = 5) -> Dict[str, List[float]]:
+
+def compute_feature_quantiles(X: np.ndarray, feature_columns: Sequence[str], n_bins: int = 5) -> dict[str, list[float]]:
     """Calcule les bornes de quantiles d'entraînement pour chaque feature."""
     if X is None or len(X) < n_bins:
         return {}
-    quantiles: Dict[str, List[float]] = {}
+    quantiles: dict[str, list[float]] = {}
     pcts = np.linspace(0.0, 100.0, n_bins + 1)
     for idx, col in enumerate(feature_columns):
         if idx >= X.shape[1]:
@@ -22,13 +28,21 @@ def compute_feature_quantiles(X: np.ndarray, feature_columns: Sequence[str], n_b
     return quantiles
 
 
-def compute_psi(expected_edges: Dict[str, List[float]], live_matrix: np.ndarray, feature_columns: Sequence[str]) -> Dict[str, float]:
+def compute_psi(
+    expected_edges: dict[str, list[float]],
+    live_matrix: np.ndarray,
+    feature_columns: Sequence[str],
+    excluded_features: Collection[str] | None = CYCLICAL_TIME_FEATURES,
+) -> dict[str, float]:
     """Calcule le PSI (Population Stability Index) par feature sur un échantillon live."""
     if not expected_edges or live_matrix is None or len(live_matrix) < 10:
         return {}
-    psi_scores: Dict[str, float] = {}
+    excluded = set(excluded_features) if excluded_features else set()
+    psi_scores: dict[str, float] = {}
     eps = 1e-4
     for idx, col in enumerate(feature_columns):
+        if col in excluded:
+            continue
         edges = expected_edges.get(col)
         if not edges or len(edges) < 3 or idx >= live_matrix.shape[1]:
             continue
