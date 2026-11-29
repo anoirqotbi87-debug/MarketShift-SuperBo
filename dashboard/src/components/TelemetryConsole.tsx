@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { BrainCircuit, ChevronDown, ChevronUp, Cpu, Shield, Terminal } from "lucide-react";
 import type { EngineLog, ExecutionMetrics, LogLevel, MlStats, SignalData } from "@/types/trading";
 
@@ -32,7 +32,12 @@ const fmtTime = (t: string) => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
 
-export default function TelemetryConsole({ logs, signals, ml, executionMetrics }: TelemetryConsoleProps) {
+const TelemetryConsole = memo(function TelemetryConsole({
+  logs,
+  signals,
+  ml,
+  executionMetrics,
+}: TelemetryConsoleProps) {
   const [levelFilter, setLevelFilter] = useState<LogLevel | "ALL">("ALL");
   const [collapsed, setCollapsed] = useState(false);
 
@@ -48,7 +53,7 @@ export default function TelemetryConsole({ logs, signals, ml, executionMetrics }
     [logs, levelFilter],
   );
 
-  const nbErrors = (logs ?? []).filter((l) => l.level === "ERROR").length;
+  const nbErrors = useMemo(() => (logs ?? []).filter((l) => l.level === "ERROR").length, [logs]);
   const pretradeTotal = executionMetrics?.pretrade_rejections?.total ?? 0;
 
   return (
@@ -60,6 +65,7 @@ export default function TelemetryConsole({ logs, signals, ml, executionMetrics }
             <Terminal className="h-3.5 w-3.5 text-cyan-400" /> Télémétrie IA
           </h2>
           <button
+            type="button"
             onClick={() => setCollapsed((v) => !v)}
             className="rounded-md p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
             aria-label={collapsed ? "Déplier" : "Replier"}
@@ -109,6 +115,7 @@ export default function TelemetryConsole({ logs, signals, ml, executionMetrics }
           {(["ALL", "INFO", "WARNING", "ERROR"] as const).map((lvl) => (
             <button
               key={lvl}
+              type="button"
               onClick={() => setLevelFilter(lvl)}
               className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
                 levelFilter === lvl
@@ -145,4 +152,6 @@ export default function TelemetryConsole({ logs, signals, ml, executionMetrics }
       )}
     </section>
   );
-}
+});
+
+export default TelemetryConsole;

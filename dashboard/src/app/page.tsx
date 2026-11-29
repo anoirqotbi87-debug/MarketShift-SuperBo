@@ -130,25 +130,26 @@ export default function DashboardPage() {
           fetchWfoProposal(),
         ]);
         if (cancelled) return;
-        setEquity1D(e1d);
-        setEquity1M(e1m);
-        setBenchmark(
-          benchRaw.map((b) => ({
-            time: b.time,
-            equity: b.benchmarkEquity,
-            dailyPnL: 0,
-            balance: b.benchmarkEquity,
-          })),
-        );
-        setKpi(k);
-        if (settings?.max_concurrent_trades) {
-          setMaxConcurrentTrades(settings.max_concurrent_trades);
-        }
-        if (wfoRes && wfoRes.status === "pending_approval" && wfoRes.proposal) {
-          setWfoProposal(wfoRes.proposal);
-        } else if (wfoRes) {
-          setWfoProposal(null);
-        }
+        const mappedBench = benchRaw.map((b) => ({
+          time: b.time,
+          equity: b.benchmarkEquity,
+          dailyPnL: 0,
+          balance: b.benchmarkEquity,
+        }));
+        startTransition(() => {
+          setEquity1D(e1d);
+          setEquity1M(e1m);
+          setBenchmark(mappedBench);
+          setKpi(k);
+          if (settings?.max_concurrent_trades) {
+            setMaxConcurrentTrades(settings.max_concurrent_trades);
+          }
+          if (wfoRes && wfoRes.status === "pending_approval" && wfoRes.proposal) {
+            setWfoProposal(wfoRes.proposal);
+          } else if (wfoRes) {
+            setWfoProposal(null);
+          }
+        });
       } catch {
         // silencieux : le WS garde l'UI vivante même si REST échoue.
       } finally {
