@@ -234,6 +234,7 @@ export default function ConfigPanel() {
         trailing_stop_multiplier: settings.trailing_stop_multiplier,
         ml_confidence_threshold: settings.ml_confidence_threshold,
         max_concurrent_trades: settings.max_concurrent_trades ?? 2,
+        max_daily_loss_pct: settings.max_daily_loss_pct ?? 0.05,
         trading_mode: settings.trading_mode,
         primary_timeframe: settings.primary_timeframe,
         mtf_enabled: settings.mtf_enabled,
