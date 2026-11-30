@@ -20,7 +20,8 @@ class PreTradeValidator:
         self.MAX_ORDERS_PER_MINUTE = 3
         # Augmenté pour tolérer les cryptos (ETH/BTC) et les comptes micro
         self.MAX_SPREAD_PIPS = 15.0
-        self.COOLDOWN_SECONDS = 3600  # 1 Heure de cooldown après série de pertes
+        cooldown_minutes = max(1, int(getattr(Config, "REVENGE_COOLDOWN_MINUTES", 20)))
+        self.COOLDOWN_SECONDS = cooldown_minutes * 60  # Cooldown configurable après série de pertes
         self.MAX_CONSECUTIVE_LOSSES = 3
         self.MIN_MARGIN_LEVEL = 150.0
         
@@ -223,6 +224,23 @@ class PreTradeValidator:
                 .limit(self.MAX_CONSECUTIVE_LOSSES)
                 .all()
             )
+            if recent_trades:
+                latest_trade = recent_trades[0]
+                latest_id = getattr(latest_trade, "id", None)
+                # Un nouveau trade clôturé en gain rompt la série perdante et lève un cooldown actif
+                if (
+                    getattr(latest_trade, "profit", 0.0) > 0
+                    and time.time() < self._cooldown_until
+                    and latest_id != getattr(self, "_last_cooldown_trade_id", None)
+                ):
+                    logging.info(
+                        f"[Validator] ✅ Trade gagnant enregistré ({getattr(latest_trade, 'symbol', '?')} "
+                        f"+{latest_trade.profit:.2f}) — levée anticipée du Cooldown Anti-Revenge."
+                    )
+                    self._cooldown_until = 0.0
+                    self._last_cooldown_trade_id = latest_id
+                    return
+
             if len(recent_trades) == self.MAX_CONSECUTIVE_LOSSES:
                 latest_id = getattr(recent_trades[0], "id", None)
                 if latest_id is not None and latest_id == getattr(self, "_last_cooldown_trade_id", None):
