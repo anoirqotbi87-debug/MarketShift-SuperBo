@@ -102,6 +102,7 @@ class SurveillanceAgent:
         # Monitoring Concept Drift (PSI) toutes les 30 minutes
         self._last_drift_check_ts: float = 0.0
         self.drift_check_interval_seconds: float = 1800.0
+        self.last_drift_result: Optional[Dict[str, Any]] = None
 
         logging.info("[SurveillanceAgent] Initialisé. Prêt à surveiller l'Engine.")
 
@@ -227,6 +228,13 @@ class SurveillanceAgent:
             if not psi_map:
                 return
             max_feat, max_psi = max(psi_map.items(), key=lambda kv: kv[1])
+            self.last_drift_result = {
+                "symbol": sym,
+                "max_feature": max_feat,
+                "max_psi": float(max_psi),
+                "is_drift": bool(max_psi > 0.25),
+                "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            }
             if max_psi > 0.25:
                 logging.warning(
                     f"[SurveillanceAgent] ⚠️ Concept Drift détecté ({sym}) : "

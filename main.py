@@ -86,6 +86,19 @@ def main():
     from monitoring.surveillance_agent import SurveillanceAgent
     surveillance = SurveillanceAgent(engine)
     surveillance.start()
+
+    if Config.is_telegram_enabled and getattr(Config, "TELEGRAM_BOT_INTERACTIVE", True):
+        try:
+            from api.server import log_buffer
+            from infrastructure.telegram_bot import TelegramBotController
+            tg_bot = TelegramBotController(
+                engine=engine,
+                surveillance=surveillance,
+                log_buffer_provider=log_buffer.get_logs,
+            )
+            tg_bot.start()
+        except Exception as tg_exc:
+            logging.warning(f"[Startup] Démarrage bot Telegram interactif ignoré : {tg_exc}")
     
     print("Step 6: Uvicorn"); sys.stdout.flush()
     # Démarrage serveur API (Bloquant)

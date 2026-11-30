@@ -99,6 +99,10 @@ class AppConfig(BaseSettings):
         le=24.0,
         description="Intervalle en heures du rapport quant périodique Telegram (0 = désactivé)",
     )
+    TELEGRAM_BOT_INTERACTIVE: bool = Field(
+        default=True,
+        description="Active le bot Telegram interactif (boutons inline / Command Center)",
+    )
 
     # ── MetaApi Cloud Settings (B-01) ────────────────────────────────────────
     METAAPI_TOKEN: str = Field(default="", description="MetaApi Cloud Access Token")
