@@ -1132,16 +1132,23 @@ class TelegramBotController:
         trainer = getattr(self.engine, "ml_trainer", None)
         if trainer is None:
             return "❌ Module ML indisponible."
-        try:
-            if hasattr(trainer, "force_retrain"):
-                threading.Thread(
-                    target=trainer.force_retrain,
-                    args=(self.engine.connector, getattr(self.engine, "symbols", [])),
-                    daemon=True,
-                    name="TelegramMLRetrain",
-                ).start()
-                return "🔁 Ré-entraînement ML lancé en arrière-plan."
+        force_fn = getattr(trainer, "force_retrain", None)
+        if not callable(force_fn):
             return "ℹ️ Ré-entraînement manuel non exposé par ce trainer."
+
+        def _run_retrain() -> None:
+            try:
+                force_fn()
+            except Exception as exc:
+                logging.error("[TelegramBot] Erreur ré-entraînement ML: %s", exc)
+
+        try:
+            threading.Thread(
+                target=_run_retrain,
+                daemon=True,
+                name="TelegramMLRetrain",
+            ).start()
+            return "🔁 Ré-entraînement ML lancé en arrière-plan."
         except Exception as exc:
             return f"❌ Erreur lancement ML : {exc}"
 
