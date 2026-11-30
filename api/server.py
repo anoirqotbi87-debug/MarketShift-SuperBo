@@ -2195,14 +2195,31 @@ def apply_optimal_settings(
             detail=f"confThreshold doit être compris entre 0.58 et 0.90, reçu : {conf_val}"
         )
     
-    sl_key = f"ATR_SL_MULTIPLIER_{payload.symbol}" if payload.symbol else "ATR_SL_MULTIPLIER"
-    conf_key = f"ML_CONFIDENCE_THRESHOLD_{payload.symbol}" if payload.symbol else "ML_CONFIDENCE_THRESHOLD"
+    target_symbol = payload.symbol.strip().upper() if payload.symbol else None
+
+    # Plancher global actif : un seuil ciblé par symbole ne peut pas descendre sous le plancher global
+    global _runtime_settings
+    global_floor = max(0.58, float(_runtime_settings.ml_confidence_threshold))
+    if _engine and getattr(_engine, "ml_predictor", None) is not None:
+        pred_conf = getattr(_engine.ml_predictor, "confidence_threshold", None)
+        if isinstance(pred_conf, (int, float)):
+            global_floor = max(0.58, float(pred_conf))
+
+    if target_symbol and conf_val < global_floor:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"confThreshold ({conf_val:.2f}) ne peut pas être inférieur au plancher global "
+                f"({global_floor:.2f}) pour {target_symbol}"
+            ),
+        )
+
+    sl_key = f"ATR_SL_MULTIPLIER_{target_symbol}" if target_symbol else "ATR_SL_MULTIPLIER"
+    conf_key = f"ML_CONFIDENCE_THRESHOLD_{target_symbol}" if target_symbol else "ML_CONFIDENCE_THRESHOLD"
 
     env_updates = {
         sl_key: str(payload.slMult),
         conf_key: str(conf_val),
-        "ATR_SL_MULTIPLIER": str(payload.slMult),
-        "ML_CONFIDENCE_THRESHOLD": str(conf_val),
     }
 
     # Mise à jour atomique et thread-safe du fichier .env
@@ -2214,27 +2231,27 @@ def apply_optimal_settings(
             detail=f"Échec de l'écriture atomique dans .env : {e}"
         )
 
-    # Reload OS env vars for runtime
+    # Reload OS env vars for runtime (uniquement les clés ciblées)
     os.environ[sl_key] = str(payload.slMult)
     os.environ[conf_key] = str(conf_val)
-    os.environ["ATR_SL_MULTIPLIER"] = str(payload.slMult)
-    os.environ["ML_CONFIDENCE_THRESHOLD"] = str(conf_val)
 
-    # Mise à jour des paramètres runtime globaux pour répercussion immédiate dans l'UI
-    global _runtime_settings
-    _runtime_settings.sl_multiplier = payload.slMult
-    _runtime_settings.ml_confidence_threshold = conf_val
+    # Mise à jour des paramètres globaux uniquement si la requête est globale
+    if not target_symbol:
+        _runtime_settings.sl_multiplier = payload.slMult
+        _runtime_settings.ml_confidence_threshold = conf_val
+        Config.ATR_SL_MULTIPLIER = payload.slMult
+        Config.ML_CONFIDENCE_THRESHOLD = conf_val
+        if _engine:
+            try:
+                if hasattr(_engine, "ml_predictor") and _engine.ml_predictor:
+                    _engine.ml_predictor.set_confidence_threshold(conf_val)
+            except Exception as e:
+                logging.warning(f"[API] Impossible d'appliquer le seuil au MLPredictor: {e}")
 
-    # Mise à jour en mémoire du moteur et des stratégies actives
+    # Mise à jour en mémoire des stratégies actives (isolée au symbole si ciblé)
     if _engine:
-        try:
-            if hasattr(_engine, "ml_predictor") and _engine.ml_predictor:
-                _engine.ml_predictor.set_confidence_threshold(conf_val)
-        except Exception as e:
-            logging.warning(f"[API] Impossible d'appliquer le seuil au MLPredictor: {e}")
-
         for symbol, strategies in getattr(_engine, '_symbol_strategies', {}).items():
-            if payload.symbol and symbol != payload.symbol:
+            if target_symbol and symbol.upper() != target_symbol:
                 continue
             for s in strategies:
                 s.sl_multiplier = payload.slMult
@@ -2401,6 +2418,23 @@ def get_settings(api_key: str = Depends(verify_api_key)):
         if isinstance(pred_conf, (int, float)):
             live_ml_conf = float(pred_conf)
             _runtime_settings.ml_confidence_threshold = live_ml_conf
+    import math
+    import os
+    ml_by_symbol: Dict[str, float] = {}
+    seen_syms = list(dict.fromkeys([*active_syms, *avail_syms]))
+    for sym in seen_syms:
+        raw_sym = os.getenv(f"ML_CONFIDENCE_THRESHOLD_{sym}")
+        if raw_sym is None:
+            continue
+        try:
+            parsed = float(raw_sym)
+            if parsed > 1.0:
+                parsed = parsed / 100.0
+            if math.isfinite(parsed):
+                ml_by_symbol[sym] = min(0.95, max(live_ml_conf, parsed))
+        except ValueError:
+            continue
+
     return {
         "sl_multiplier":            _runtime_settings.sl_multiplier,
         "tp_multiplier":            _runtime_settings.tp_multiplier,
@@ -2408,6 +2442,7 @@ def get_settings(api_key: str = Depends(verify_api_key)):
         "trailing_stop_active":     _runtime_settings.trailing_stop_active,
         "trailing_stop_multiplier":  _runtime_settings.trailing_stop_multiplier,
         "ml_confidence_threshold":  live_ml_conf,
+        "ml_confidence_threshold_by_symbol": ml_by_symbol,
         "trading_mode":             _runtime_settings.trading_mode,
         "primary_timeframe":        _runtime_settings.primary_timeframe,
         "mtf_enabled":              _runtime_settings.mtf_enabled,
