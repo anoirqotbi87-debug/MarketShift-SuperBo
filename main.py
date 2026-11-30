@@ -89,12 +89,13 @@ def main():
 
     if Config.is_telegram_enabled and getattr(Config, "TELEGRAM_BOT_INTERACTIVE", True):
         try:
-            from api.server import log_buffer
+            from api import server as api_server
             from infrastructure.telegram_bot import TelegramBotController
+            mem_handler = getattr(api_server, "_memory_handler", None)
             tg_bot = TelegramBotController(
                 engine=engine,
                 surveillance=surveillance,
-                log_buffer_provider=log_buffer.get_logs,
+                log_buffer_provider=mem_handler.get_logs if mem_handler is not None else None,
             )
             tg_bot.start()
         except Exception as tg_exc:

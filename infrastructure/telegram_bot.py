@@ -841,7 +841,7 @@ class TelegramBotController:
         if self._log_buffer_provider is not None:
             try:
                 logs = self._log_buffer_provider() or []
-                for entry in reversed(logs):
+                for entry in logs:
                     lvl = str(entry.get("level", "")).upper()
                     if lvl in ("ERROR", "CRITICAL", "WARNING"):
                         msg_s = html.escape(str(entry.get("message", ""))[:110])
