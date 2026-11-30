@@ -102,3 +102,58 @@ def test_atomic_update_env_preserves_content_and_updates(tmp_path):
     assert "ATR_SL_MULTIPLIER=2.5" in result_text
     assert "TELEGRAM_CHAT_ID=999" in result_text
     assert "NEW_VAR=HELLO" in result_text
+
+
+def test_apply_settings_symbol_scoped_isolates_global_and_rejects_below_floor(client):
+    from unittest.mock import MagicMock
+    from api.server import _runtime_settings
+
+    orig_sl = _runtime_settings.sl_multiplier
+    orig_conf = _runtime_settings.ml_confidence_threshold
+
+    try:
+        _runtime_settings.sl_multiplier = 1.5
+        _runtime_settings.ml_confidence_threshold = 0.65
+        with patch.object(Config, "API_SECRET_KEY", "test_key_m10"),              patch("api.server.atomic_update_env") as mock_atomic,              patch("api.server._engine") as mock_engine,              patch.dict(os.environ, {}, clear=False):
+            mock_pred = MagicMock()
+            mock_pred.confidence_threshold = 0.65
+            mock_engine.ml_predictor = mock_pred
+            mock_engine.symbols = ["EURUSD", "BTCUSD"]
+            mock_engine.available_symbols = ["EURUSD", "BTCUSD"]
+            headers = {"X-API-Key": "test_key_m10"}
+
+            # 1. Seuil ciblé sous le plancher global (0.60 < 0.65) -> HTTP 422 sans écriture .env
+            res_below = client.post(
+                "/apply-optimal-settings",
+                json={"slMult": 2.0, "confThreshold": 60.0, "symbol": "EURUSD"},
+                headers=headers,
+            )
+            assert res_below.status_code == 422
+            mock_atomic.assert_not_called()
+
+            # 2. Seuil ciblé valide (0.70 >= 0.65) -> seules les clés EURUSD sont écrites
+            res_ok = client.post(
+                "/apply-optimal-settings",
+                json={"slMult": 2.0, "confThreshold": 70.0, "symbol": "EURUSD"},
+                headers=headers,
+            )
+            assert res_ok.status_code == 200
+            mock_atomic.assert_called_once()
+            written = mock_atomic.call_args[0][0]
+            assert written == {
+                "ATR_SL_MULTIPLIER_EURUSD": "2.0",
+                "ML_CONFIDENCE_THRESHOLD_EURUSD": "0.7",
+            }
+            assert _runtime_settings.sl_multiplier == 1.5
+            assert _runtime_settings.ml_confidence_threshold == 0.65
+            mock_pred.set_confidence_threshold.assert_not_called()
+
+            # 3. GET /settings expose ml_confidence_threshold_by_symbol
+            res_get = client.get("/settings", headers=headers)
+            assert res_get.status_code == 200
+            data = res_get.json()
+            assert data["ml_confidence_threshold"] == 0.65
+            assert data["ml_confidence_threshold_by_symbol"]["EURUSD"] == 0.7
+    finally:
+        _runtime_settings.sl_multiplier = orig_sl
+        _runtime_settings.ml_confidence_threshold = orig_conf

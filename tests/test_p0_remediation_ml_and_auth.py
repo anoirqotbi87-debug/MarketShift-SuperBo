@@ -217,18 +217,29 @@ def test_p0_b_4_apply_optimal_settings_endpoint_validation():
         )
         assert res_too_high.status_code == 422
 
-        # 4. Requête valide à 0.62 -> HTTP 200
+        # 4. Requête globale valide à 0.62 -> HTTP 200 et mise à jour du setter global
         with patch("api.server.atomic_update_env"):
             with patch("api.server._engine") as mock_engine:
                 mock_pred = MagicMock()
+                mock_pred.confidence_threshold = 0.58
                 mock_engine.ml_predictor = mock_pred
                 res_ok = client.post(
                     "/apply-optimal-settings",
-                    json={"slMult": 2.0, "confThreshold": 0.62, "symbol": "EURUSD"},
+                    json={"slMult": 2.0, "confThreshold": 0.62},
                     headers=headers
                 )
                 assert res_ok.status_code == 200
                 mock_pred.set_confidence_threshold.assert_called_with(0.62)
+
+                # Requête ciblée symbole : ne doit PAS appeler le setter global
+                mock_pred.set_confidence_threshold.reset_mock()
+                res_sym = client.post(
+                    "/apply-optimal-settings",
+                    json={"slMult": 2.0, "confThreshold": 0.65, "symbol": "EURUSD"},
+                    headers=headers
+                )
+                assert res_sym.status_code == 200
+                mock_pred.set_confidence_threshold.assert_not_called()
 
 
 def test_p0_b_5_env_persistence_and_in_memory_consistency(tmp_path):
