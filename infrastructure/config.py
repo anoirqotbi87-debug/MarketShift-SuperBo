@@ -37,6 +37,12 @@ class AppConfig(BaseSettings):
     CIRCUIT_BREAKER_MAX_VIOLATIONS: int = Field(5, ge=1)
     CIRCUIT_BREAKER_TRAILING_DD_ENABLED: bool = Field(False, description="Active le calcul du trailing drawdown depuis le pic d'équité de la journée")
     CIRCUIT_BREAKER_PROFIT_LOCK_PCT: float = Field(0.0, ge=0.0, description="Verrouillage du profit journalier (ex: 0.015)")
+    REVENGE_COOLDOWN_MINUTES: int = Field(
+        default=20,
+        ge=1,
+        le=240,
+        description="Durée du cooldown anti-revenge trading en minutes après 3 pertes consécutives",
+    )
 
     # ── ATR SL/TP Multipliers ────────────────────────────────────────────────
     ATR_SL_MULTIPLIER: float = Field(1.5, ge=0.1)

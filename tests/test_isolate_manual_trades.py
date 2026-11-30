@@ -101,7 +101,7 @@ def test_pretrade_validator_ignores_expired_consecutive_losses_older_than_cooldo
 def test_pretrade_validator_uses_remaining_cooldown_for_recent_losses():
     from datetime import datetime, timedelta
     db = _make_inmemory_db()
-    recent_time = datetime.now() - timedelta(minutes=20)
+    recent_time = datetime.now() - timedelta(minutes=5)
     for i in range(3):
         db.add(TradeRecord(
             ticket=400 + i,
@@ -117,5 +117,41 @@ def test_pretrade_validator_uses_remaining_cooldown_for_recent_losses():
     validator = PreTradeValidator(db_session=db)
     validator._check_consecutive_losses()
     remaining = validator._cooldown_until - time.time()
-    # 60 min - 20 min = ~40 min (2400s)
-    assert 2300.0 <= remaining <= 2450.0
+    # 20 min - 5 min = ~15 min (900s)
+    assert 840.0 <= remaining <= 930.0
+
+
+def test_pretrade_validator_clears_cooldown_on_winning_trade():
+    from datetime import datetime, timedelta
+    db = _make_inmemory_db()
+    now = datetime.now()
+    for i in range(3):
+        db.add(TradeRecord(
+            ticket=500 + i,
+            magic=100001,
+            symbol="XAUUSDm",
+            profit=-3.0,
+            volume=0.01,
+            type="BUY",
+            close_time=now - timedelta(minutes=2),
+        ))
+    db.commit()
+
+    validator = PreTradeValidator(db_session=db)
+    validator._check_consecutive_losses()
+    assert validator._cooldown_until > time.time()
+
+    # Un trade ouvert clôture ensuite en gain -> lève le cooldown immédiatement
+    db.add(TradeRecord(
+        ticket=503,
+        magic=100001,
+        symbol="BTCUSDm",
+        profit=0.88,
+        volume=0.01,
+        type="BUY",
+        close_time=now,
+    ))
+    db.commit()
+
+    validator._check_consecutive_losses()
+    assert validator._cooldown_until == 0.0
