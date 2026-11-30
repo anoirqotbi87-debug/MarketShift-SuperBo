@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from fastapi.testclient import TestClient
 
-from api.server import _runtime_settings, app
+from api.server import RuntimeSettings, _runtime_settings, app, init_api
 from infrastructure.config import Config
 from monitoring.surveillance_agent import (
     SurveillanceAgent,
@@ -121,3 +121,53 @@ def test_t2_wfo_supervision_proposes_without_applying_until_approved():
         _runtime_settings.tp_multiplier = orig_tp
         _runtime_settings.ml_confidence_threshold = orig_conf
         set_pending_wfo_proposal(None)
+
+
+def test_runtime_settings_syncs_from_config_and_live_engine():
+    """RuntimeSettings et GET /settings doivent refléter Config (.env) et le seuil réel de MLPredictor."""
+    import api.server as srv
+
+    prev_engine = srv._engine
+    orig_sl = _runtime_settings.sl_multiplier
+    orig_tp = _runtime_settings.tp_multiplier
+    orig_risk = _runtime_settings.risk_percent
+    orig_conf = _runtime_settings.ml_confidence_threshold
+    orig_dd = _runtime_settings.max_daily_loss_pct
+
+    try:
+        with patch.object(Config, "ATR_SL_MULTIPLIER", 1.5), \
+             patch.object(Config, "ATR_TP_MULTIPLIER", 3.0), \
+             patch.object(Config, "MAX_RISK_PER_TRADE_PCT", 0.015), \
+             patch.object(Config, "ML_CONFIDENCE_THRESHOLD", 0.60):
+            rs = RuntimeSettings()
+            assert rs.sl_multiplier == 1.5
+            assert rs.tp_multiplier == 3.0
+            assert rs.risk_percent == 0.015
+            assert rs.ml_confidence_threshold == 0.60
+
+        fake_engine = MagicMock()
+        fake_engine.symbols = ["EURUSD", "BTCUSD"]
+        fake_engine.available_symbols = ["EURUSD", "BTCUSD", "XAUUSD"]
+        fake_engine.ml_predictor.confidence_threshold = 0.60
+        fake_engine.circuit_breaker.max_daily_loss_pct = 0.04
+
+        init_api(fake_engine)
+        assert _runtime_settings.ml_confidence_threshold == 0.60
+        assert _runtime_settings.max_daily_loss_pct == 0.04
+
+        # Si le seuil du prédicteur évolue à chaud, GET /settings renvoie la valeur live
+        fake_engine.ml_predictor.confidence_threshold = 0.62
+        client = TestClient(app)
+        with patch.object(Config, "API_SECRET_KEY", "test-sync-key"):
+            res = client.get("/settings", headers={"X-API-Key": "test-sync-key"})
+            assert res.status_code == 200
+            data = res.json()
+            assert data["ml_confidence_threshold"] == 0.62
+            assert _runtime_settings.ml_confidence_threshold == 0.62
+    finally:
+        srv._engine = prev_engine
+        _runtime_settings.sl_multiplier = orig_sl
+        _runtime_settings.tp_multiplier = orig_tp
+        _runtime_settings.risk_percent = orig_risk
+        _runtime_settings.ml_confidence_threshold = orig_conf
+        _runtime_settings.max_daily_loss_pct = orig_dd

@@ -118,26 +118,35 @@ logging.getLogger().addHandler(_memory_handler)
 # ─────────────────────────────────────────────────────────────────────────────
 
 class RuntimeSettings:
-    sl_multiplier: float         = 1.5
-    tp_multiplier: float         = 2.5
-    risk_percent: float          = 0.01   # 1% par trade
-    trailing_stop_active: bool   = True
-    trailing_stop_multiplier: float = 1.0
-    ml_confidence_threshold: float  = 0.58
-    max_concurrent_trades: int   = int(getattr(Config, "MAX_CONCURRENT_TRADES", 2))
-    max_daily_loss_pct: float    = float(getattr(Config, "MAX_DAILY_LOSS_PCT", 0.05))
-    trading_mode: str            = getattr(Config, "TRADING_MODE", "MTF_H1_M5")
-    primary_timeframe: str       = getattr(Config, "PRIMARY_TIMEFRAME", "M5")
-    mtf_enabled: bool            = getattr(Config, "MTF_ENABLED", True)
-    htf_timeframe: str           = getattr(Config, "HTF_TIMEFRAME", "H1")
-    active_symbols: list         = [s.strip().upper() for s in getattr(Config, "TRADING_SYMBOLS", ["EURUSD", "GBPUSD", "USDJPY", "GOLD", "BTCUSD"])]
-    available_symbols: list      = [
+    AVAILABLE_SYMBOLS_DEFAULT: list = [
         "EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "USDCAD", "USDCHF", "NZDUSD",
         "EURGBP", "EURJPY", "GBPJPY",
         "GOLD", "XAUUSD", "SILVER", "USOIL",
         "US30", "US100", "US500", "GER40",
         "BTCUSD", "ETHUSD", "SOLUSD"
     ]
+
+    def __init__(self) -> None:
+        self.sl_multiplier: float = float(getattr(Config, "ATR_SL_MULTIPLIER", 1.5))
+        self.tp_multiplier: float = float(getattr(Config, "ATR_TP_MULTIPLIER", 2.5))
+        self.risk_percent: float = float(getattr(Config, "MAX_RISK_PER_TRADE_PCT", 0.01))
+        self.trailing_stop_active: bool = True
+        self.trailing_stop_multiplier: float = 1.0
+        raw_ml_conf = float(getattr(Config, "ML_CONFIDENCE_THRESHOLD", 0.58))
+        if raw_ml_conf > 1.0:
+            raw_ml_conf = raw_ml_conf / 100.0
+        self.ml_confidence_threshold: float = min(0.95, max(0.58, raw_ml_conf))
+        self.max_concurrent_trades: int = int(getattr(Config, "MAX_CONCURRENT_TRADES", 2))
+        self.max_daily_loss_pct: float = float(getattr(Config, "MAX_DAILY_LOSS_PCT", 0.05))
+        self.trading_mode: str = str(getattr(Config, "TRADING_MODE", "MTF_H1_M5"))
+        self.primary_timeframe: str = str(getattr(Config, "PRIMARY_TIMEFRAME", "M5"))
+        self.mtf_enabled: bool = bool(getattr(Config, "MTF_ENABLED", True))
+        self.htf_timeframe: str = str(getattr(Config, "HTF_TIMEFRAME", "H1"))
+        self.active_symbols: list = [
+            s.strip().upper()
+            for s in getattr(Config, "TRADING_SYMBOLS", ["EURUSD", "GBPUSD", "USDJPY", "GOLD", "BTCUSD"])
+        ]
+        self.available_symbols: list = list(self.AVAILABLE_SYMBOLS_DEFAULT)
 
 
 
@@ -210,6 +219,13 @@ _broker_account_transition_lock = threading.Lock()
 def init_api(engine: Engine):
     global _engine
     _engine = engine
+    if engine is not None:
+        predictor = getattr(engine, "ml_predictor", None)
+        if predictor is not None and getattr(predictor, "confidence_threshold", None) is not None:
+            _runtime_settings.ml_confidence_threshold = float(predictor.confidence_threshold)
+        cb = getattr(engine, "circuit_breaker", None)
+        if cb is not None and getattr(cb, "max_daily_loss_pct", None) is not None:
+            _runtime_settings.max_daily_loss_pct = float(cb.max_daily_loss_pct)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -2379,13 +2395,19 @@ def get_settings(api_key: str = Depends(verify_api_key)):
     """Retourne les paramètres runtime actuels."""
     active_syms = list(_engine.symbols) if _engine and hasattr(_engine, 'symbols') else _runtime_settings.active_symbols
     avail_syms = list(_engine.available_symbols) if _engine and hasattr(_engine, 'available_symbols') else _runtime_settings.available_symbols
+    live_ml_conf = _runtime_settings.ml_confidence_threshold
+    if _engine and getattr(_engine, "ml_predictor", None) is not None:
+        pred_conf = getattr(_engine.ml_predictor, "confidence_threshold", None)
+        if isinstance(pred_conf, (int, float)):
+            live_ml_conf = float(pred_conf)
+            _runtime_settings.ml_confidence_threshold = live_ml_conf
     return {
         "sl_multiplier":            _runtime_settings.sl_multiplier,
         "tp_multiplier":            _runtime_settings.tp_multiplier,
         "risk_percent":             _runtime_settings.risk_percent,
         "trailing_stop_active":     _runtime_settings.trailing_stop_active,
         "trailing_stop_multiplier":  _runtime_settings.trailing_stop_multiplier,
-        "ml_confidence_threshold":  _runtime_settings.ml_confidence_threshold,
+        "ml_confidence_threshold":  live_ml_conf,
         "trading_mode":             _runtime_settings.trading_mode,
         "primary_timeframe":        _runtime_settings.primary_timeframe,
         "mtf_enabled":              _runtime_settings.mtf_enabled,
