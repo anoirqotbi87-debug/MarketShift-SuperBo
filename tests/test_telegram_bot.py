@@ -330,3 +330,34 @@ def test_api_server_memory_handler_wiring():
     assert handler is not None
     assert callable(getattr(handler, "get_logs", None))
     assert isinstance(handler.get_logs(), list)
+
+
+def test_ml_retrain_calls_force_retrain_without_args():
+    import inspect
+    import threading
+    from ml.trainer import MLTrainer
+
+    sig = inspect.signature(MLTrainer.force_retrain)
+    required_params = [
+        p for name, p in sig.parameters.items()
+        if name != "self" and p.default is inspect.Parameter.empty
+    ]
+    assert required_params == []
+
+    called = threading.Event()
+
+    class StrictZeroArgTrainer:
+        def force_retrain(self) -> None:
+            called.set()
+
+    bot, _ = _make_bot()
+    bot.engine.ml_trainer = StrictZeroArgTrainer()
+
+    bot.handle_update({
+        "callback_query": {
+            "id": "cb_ml_retrain_confirm",
+            "data": "cb:ml_retrain_confirm",
+            "message": {"chat": {"id": "987654321"}, "message_id": 77},
+        }
+    })
+    assert called.wait(timeout=2.0), "force_retrain() should be invoked with 0 arguments"
