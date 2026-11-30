@@ -322,3 +322,11 @@ def test_report_interval_and_secret_redaction():
         assert "<REDACTED>" in redacted
     finally:
         Config.TELEGRAM_QUANT_REPORT_INTERVAL_HOURS = orig
+
+
+def test_api_server_memory_handler_wiring():
+    from api import server as api_server
+    handler = getattr(api_server, "_memory_handler", None)
+    assert handler is not None
+    assert callable(getattr(handler, "get_logs", None))
+    assert isinstance(handler.get_logs(), list)
