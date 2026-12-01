@@ -1,0 +1,16 @@
+# Verified historical test fixtures & already-retired P0 fallback fingerprints (Zero-Trust: active code & future commits remain fully scanned)
+808801ab5a1c610614be3dad6c985711a9c58fe7:tests/test_pre_demo_security_hardening.py:generic-api-key:395
+736f40172acbdb9312455f40d4dfc212f8e59ef4:tests/test_pre_demo_security_hardening.py:generic-api-key:365
+a8efeffd9366713c4dcccb1b870e0f8d31e1bd8f:tests/test_pre_demo_security_hardening.py:generic-api-key:144
+cc4571459b6e52b12941eca222e02f26bbd2365b:sandbox_e10_archive/tests/test_phase_e20m_time_sync.py:generic-api-key:1140
+cc4571459b6e52b12941eca222e02f26bbd2365b:sandbox_e10_archive/tests/test_ed25519_expanded.py:generic-api-key:440
+cc4571459b6e52b12941eca222e02f26bbd2365b:sandbox_e10_archive/tests/test_ed25519_expanded.py:generic-api-key:669
+cc4571459b6e52b12941eca222e02f26bbd2365b:sandbox_e10_archive/tests/test_ed25519_expanded.py:generic-api-key:2020
+c17b5a9cd27d16b0d1b246b849951cc245086e30:tests/test_p0_remediation_ml_and_auth.py:generic-api-key:28
+c17b5a9cd27d16b0d1b246b849951cc245086e30:tests/test_p0_remediation_ml_and_auth.py:generic-api-key:241
+1aff0a6cbf1f7fcad6a24ba522f27a0f37c18651:api/server.py:generic-api-key:385
+1aff0a6cbf1f7fcad6a24ba522f27a0f37c18651:dashboard/src/lib/api.ts:generic-api-key:44
+fea2aea325030080dcbf261c338dfaf400f37add:tests/test_security_m14_close_ownership.py:generic-api-key:34
+fea2aea325030080dcbf261c338dfaf400f37add:tests/test_security_m14_close_ownership.py:generic-api-key:35
+fea2aea325030080dcbf261c338dfaf400f37add:tests/test_security_m14_close_ownership.py:generic-api-key:46
+fea2aea325030080dcbf261c338dfaf400f37add:tests/test_security_m14_close_ownership.py:generic-api-key:47
