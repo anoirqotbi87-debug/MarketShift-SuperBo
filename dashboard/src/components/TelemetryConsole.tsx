@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
   Terminal,
   Zap,
 } from "lucide-react";
+import { fetchClosedDeals } from "@/lib/api";
 import {
   classifyLog,
   formatRejectionReason,
@@ -29,7 +30,14 @@ import {
   type TelemetryCategory,
   type TradeActionKind,
 } from "@/lib/telemetry";
-import type { EngineLog, ExecutionMetrics, LogLevel, MlStats, SignalData } from "@/types/trading";
+import type {
+  ClosedDeal,
+  EngineLog,
+  ExecutionMetrics,
+  LogLevel,
+  MlStats,
+  SignalData,
+} from "@/types/trading";
 
 interface TelemetryConsoleProps {
   logs: EngineLog[];
@@ -152,6 +160,13 @@ function DirectionBadge({ direction }: { direction: "BUY" | "SELL" | "HOLD" }) {
   );
 }
 
+function formatPnl(pnl: number): string {
+  const sign = pnl > 0 ? "+" : pnl < 0 ? "-" : "";
+  return `${sign}$${Math.abs(pnl).toFixed(2)}`;
+}
+
+const DEALS_POLL_MS = 30_000;
+
 const TelemetryConsole = memo(function TelemetryConsole({
   logs,
   signals,
@@ -162,6 +177,33 @@ const TelemetryConsole = memo(function TelemetryConsole({
   const [levelFilter, setLevelFilter] = useState<LogLevel | "ALL">("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [collapsed, setCollapsed] = useState(false);
+  const [closedDeals, setClosedDeals] = useState<ClosedDeal[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadDeals = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      try {
+        const deals = await fetchClosedDeals();
+        if (!cancelled && Array.isArray(deals)) {
+          // Les plus récents en tête
+          setClosedDeals(deals.slice().reverse().slice(0, 30));
+        }
+      } catch {
+        // Silencieux si API hors ligne
+      }
+    };
+
+    loadDeals();
+    const timer = setInterval(loadDeals, DEALS_POLL_MS);
+    const onConnChange = () => loadDeals();
+    window.addEventListener("marketshift:connection-changed", onConnChange);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener("marketshift:connection-changed", onConnChange);
+    };
+  }, []);
 
   const classifiedLogs = useMemo(() => {
     return (logs ?? [])
@@ -228,6 +270,8 @@ const TelemetryConsole = memo(function TelemetryConsole({
     });
   }, [classifiedLogs, levelFilter, searchQuery]);
 
+  const totalTradesDisplay = closedDeals.length > 0 ? closedDeals.length : tradeLogs.length;
+
   const tabs: Array<{
     id: TelemetryTab;
     label: string;
@@ -238,14 +282,14 @@ const TelemetryConsole = memo(function TelemetryConsole({
     {
       id: "overview",
       label: "Synthèse",
-      count: activeSignalsCount + tradeLogs.length,
+      count: activeSignalsCount + totalTradesDisplay,
       accent: "text-cyan-300",
       icon: LayoutGrid,
     },
     {
       id: "trades",
       label: "Trades exécutés",
-      count: tradeLogs.length,
+      count: totalTradesDisplay,
       accent: "text-emerald-300",
       icon: Zap,
     },
@@ -272,7 +316,7 @@ const TelemetryConsole = memo(function TelemetryConsole({
     },
   ];
 
-  const renderTradeRow = (item: ClassifiedLog) => {
+  const renderTradeLogRow = (item: ClassifiedLog) => {
     const actionMeta = TRADE_ACTION_META[item.tradeAction];
     return (
       <tr
@@ -297,6 +341,65 @@ const TelemetryConsole = memo(function TelemetryConsole({
           )}
         </td>
         <td className="px-3 py-2 text-xs text-zinc-200">{item.summary}</td>
+      </tr>
+    );
+  };
+
+  const renderClosedDealRow = (deal: ClosedDeal, compact = false) => {
+    const isWin = deal.pnl > 0;
+    const isLoss = deal.pnl < 0;
+    const pnlClass = isWin
+      ? "text-emerald-300 bg-emerald-500/15 border-emerald-500/35"
+      : isLoss
+        ? "text-rose-300 bg-rose-500/15 border-rose-500/35"
+        : "text-zinc-300 bg-zinc-800 border-zinc-700";
+
+    return (
+      <tr
+        key={`deal-${deal.ticket}`}
+        className={`border-b border-zinc-800/50 transition-colors ${
+          isWin
+            ? "bg-emerald-500/[0.03] hover:bg-emerald-500/[0.07]"
+            : isLoss
+              ? "bg-rose-500/[0.03] hover:bg-rose-500/[0.07]"
+              : "hover:bg-zinc-800/30"
+        }`}
+      >
+        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-zinc-500">
+          {deal.closeTime}
+        </td>
+        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs font-bold text-zinc-100">
+          <span className="rounded bg-zinc-800/90 px-1.5 py-0.5 text-cyan-200">
+            {deal.symbol}
+          </span>
+        </td>
+        <td className="whitespace-nowrap px-3 py-2">
+          <div className="flex items-center gap-1.5">
+            <DirectionBadge direction={deal.type === "BUY" ? "BUY" : "SELL"} />
+            <span className="font-mono text-[11px] text-zinc-400">
+              {Number(deal.lots ?? 0).toFixed(2)}
+            </span>
+          </div>
+        </td>
+        <td className="whitespace-nowrap px-3 py-2">
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${pnlClass}`}
+          >
+            {formatPnl(Number(deal.pnl ?? 0))}
+          </span>
+        </td>
+        {!compact && (
+          <>
+            <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-zinc-400">
+              {Number(deal.closePrice ?? 0).toFixed(
+                Number(deal.closePrice ?? 0) > 100 ? 2 : 5,
+              )}
+            </td>
+            <td className="max-w-[180px] truncate px-3 py-2 text-xs text-zinc-400" title={deal.signalReason || ""}>
+              {deal.signalReason || `#${deal.ticket}`}
+            </td>
+          </>
+        )}
       </tr>
     );
   };
@@ -413,17 +516,17 @@ const TelemetryConsole = memo(function TelemetryConsole({
             </div>
             <div className="mt-1.5 flex items-baseline justify-between">
               <span className="font-mono text-base font-bold text-zinc-100">
-                {executionMetrics ? executionMetrics.orders_executed : tradeLogs.length}
+                {executionMetrics ? executionMetrics.orders_executed : totalTradesDisplay}
                 <span className="ml-1 text-[11px] font-normal text-zinc-400">
                   {executionMetrics
                     ? `/ ${executionMetrics.orders_attempted} ordres`
-                    : "événements"}
+                    : "trades"}
                 </span>
               </span>
               <span className="text-[11px] text-zinc-400">
                 {executionMetrics
                   ? `Fill ${executionMetrics.fill_rate_pct.toFixed(0)}%`
-                  : "Temps réel"}
+                  : "Historique MT5"}
               </span>
             </div>
           </div>
@@ -541,7 +644,7 @@ const TelemetryConsole = memo(function TelemetryConsole({
       {/* Corps selon l'onglet sélectionné */}
       {!collapsed && (
         <div className="flex-1 overflow-hidden">
-          {/* 1. VUE SYNTHÈSE : 2 colonnes clairement séparées (Signaux IA | Trades exécutés) */}
+          {/* 1. VUE SYNTHÈSE : 2 colonnes clairement séparées (Signaux IA | Trades exécutés & Historique) */}
           {activeTab === "overview" && (
             <div className="grid grid-cols-1 divide-y divide-zinc-800/80 lg:grid-cols-2 lg:divide-x lg:divide-y-0">
               {/* Colonne gauche : Tableau des Signaux IA */}
@@ -591,7 +694,10 @@ const TelemetryConsole = memo(function TelemetryConsole({
                             <td className="whitespace-nowrap px-3 py-2">
                               <ConfidenceBar value={sig.confidencePct} />
                             </td>
-                            <td className="max-w-[160px] truncate px-3 py-2 text-xs text-zinc-400" title={sig.source}>
+                            <td
+                              className="max-w-[160px] truncate px-3 py-2 text-xs text-zinc-400"
+                              title={sig.source}
+                            >
                               {sig.source}
                             </td>
                           </tr>
@@ -602,38 +708,55 @@ const TelemetryConsole = memo(function TelemetryConsole({
                 </div>
               </div>
 
-              {/* Colonne droite : Tableau des Trades exécutés & Trailing */}
+              {/* Colonne droite : Tableau des Trades exécutés (Historique MT5 + Logs live) */}
               <div className="flex flex-col">
                 <div className="flex items-center justify-between border-b border-zinc-800/70 bg-emerald-500/[0.04] px-4 py-2">
                   <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
                     <Zap className="h-3.5 w-3.5" />
-                    Trades exécutés &amp; Gestion (SL/TP)
+                    Derniers trades exécutés (MT5)
                   </span>
                   <span className="text-[11px] text-zinc-500">
-                    {tradeLogs.length} événement{tradeLogs.length > 1 ? "s" : ""} récent{tradeLogs.length > 1 ? "s" : ""}
+                    {closedDeals.length} clôturé{closedDeals.length > 1 ? "s" : ""}
+                    {tradeLogs.length > 0 ? ` · ${tradeLogs.length} live` : ""}
                   </span>
                 </div>
                 <div className="max-h-[360px] overflow-y-auto">
-                  {tradeLogs.length === 0 ? (
+                  {closedDeals.length === 0 && tradeLogs.length === 0 ? (
                     <div className="flex flex-col items-center justify-center gap-1.5 py-10 text-center">
                       <Zap className="h-5 w-5 text-zinc-700" />
-                      <p className="text-xs text-zinc-400">Aucun trade exécuté sur cette fenêtre.</p>
+                      <p className="text-xs text-zinc-400">Aucun trade enregistré pour le moment.</p>
                       <p className="text-[11px] text-zinc-600">
-                        Les ouvertures, clôtures et ajustements Trailing Stop apparaîtront ici.
+                        Les ordres exécutés, clôtures avec PnL et Trailing Stops apparaîtront ici.
                       </p>
                     </div>
                   ) : (
-                    <table className="w-full text-left">
-                      <thead className="sticky top-0 bg-zinc-950/95 text-[10px] uppercase tracking-wider text-zinc-500">
-                        <tr className="border-b border-zinc-800/80">
-                          <th className="px-3 py-2 font-semibold">Heure</th>
-                          <th className="px-3 py-2 font-semibold">Action</th>
-                          <th className="px-3 py-2 font-semibold">Marché</th>
-                          <th className="px-3 py-2 font-semibold">Détail</th>
-                        </tr>
-                      </thead>
-                      <tbody>{tradeLogs.slice(0, 25).map(renderTradeRow)}</tbody>
-                    </table>
+                    <>
+                      {closedDeals.length > 0 && (
+                        <table className="w-full text-left">
+                          <thead className="sticky top-0 bg-zinc-950/95 text-[10px] uppercase tracking-wider text-zinc-500">
+                            <tr className="border-b border-zinc-800/80">
+                              <th className="px-3 py-2 font-semibold">Date</th>
+                              <th className="px-3 py-2 font-semibold">Marché</th>
+                              <th className="px-3 py-2 font-semibold">Sens / Lot</th>
+                              <th className="px-3 py-2 font-semibold">Résultat</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {closedDeals.slice(0, 15).map((deal) => renderClosedDealRow(deal, true))}
+                          </tbody>
+                        </table>
+                      )}
+                      {tradeLogs.length > 0 && (
+                        <div className="border-t border-zinc-800/80">
+                          <div className="bg-zinc-900/70 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                            Activité live (Ouvertures &amp; Trailing SL)
+                          </div>
+                          <table className="w-full text-left">
+                            <tbody>{tradeLogs.slice(0, 8).map(renderTradeLogRow)}</tbody>
+                          </table>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -642,23 +765,53 @@ const TelemetryConsole = memo(function TelemetryConsole({
 
           {/* 2. ONGLET TRADES EXÉCUTÉS */}
           {activeTab === "trades" && (
-            <div className="max-h-[420px] overflow-y-auto">
-              {tradeLogs.length === 0 ? (
+            <div className="max-h-[420px] divide-y divide-zinc-800/80 overflow-y-auto">
+              {closedDeals.length === 0 && tradeLogs.length === 0 ? (
                 <p className="py-10 text-center text-xs text-zinc-500">
-                  Aucun événement d&apos;exécution de trade dans l&apos;historique live.
+                  Aucun trade exécuté dans l&apos;historique MT5 ni dans le flux live.
                 </p>
               ) : (
-                <table className="w-full text-left">
-                  <thead className="sticky top-0 bg-zinc-950/95 text-[10px] uppercase tracking-wider text-zinc-500">
-                    <tr className="border-b border-zinc-800/80">
-                      <th className="px-3 py-2.5 font-semibold">Heure</th>
-                      <th className="px-3 py-2.5 font-semibold">Action</th>
-                      <th className="px-3 py-2.5 font-semibold">Marché</th>
-                      <th className="px-3 py-2.5 font-semibold">Détail de l&apos;exécution</th>
-                    </tr>
-                  </thead>
-                  <tbody>{tradeLogs.map(renderTradeRow)}</tbody>
-                </table>
+                <>
+                  {closedDeals.length > 0 && (
+                    <div>
+                      <div className="bg-emerald-500/[0.04] px-4 py-2 text-[11px] font-semibold text-emerald-300">
+                        Historique des trades clôturés MT5 ({closedDeals.length} plus récents)
+                      </div>
+                      <table className="w-full text-left">
+                        <thead className="sticky top-0 bg-zinc-950/95 text-[10px] uppercase tracking-wider text-zinc-500">
+                          <tr className="border-b border-zinc-800/80">
+                            <th className="px-3 py-2 font-semibold">Date</th>
+                            <th className="px-3 py-2 font-semibold">Marché</th>
+                            <th className="px-3 py-2 font-semibold">Sens / Lot</th>
+                            <th className="px-3 py-2 font-semibold">PnL Net</th>
+                            <th className="px-3 py-2 font-semibold">Prix</th>
+                            <th className="px-3 py-2 font-semibold">Référence</th>
+                          </tr>
+                        </thead>
+                        <tbody>{closedDeals.map((deal) => renderClosedDealRow(deal, false))}</tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {tradeLogs.length > 0 && (
+                    <div>
+                      <div className="bg-zinc-900/80 px-4 py-2 text-[11px] font-semibold text-zinc-300">
+                        Événements d&apos;exécution &amp; Trailing Stop en direct ({tradeLogs.length})
+                      </div>
+                      <table className="w-full text-left">
+                        <thead className="bg-zinc-950/95 text-[10px] uppercase tracking-wider text-zinc-500">
+                          <tr className="border-b border-zinc-800/80">
+                            <th className="px-3 py-2 font-semibold">Heure</th>
+                            <th className="px-3 py-2 font-semibold">Action</th>
+                            <th className="px-3 py-2 font-semibold">Marché</th>
+                            <th className="px-3 py-2 font-semibold">Détail</th>
+                          </tr>
+                        </thead>
+                        <tbody>{tradeLogs.map(renderTradeLogRow)}</tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
