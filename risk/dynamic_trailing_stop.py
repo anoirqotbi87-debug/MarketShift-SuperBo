@@ -77,7 +77,7 @@ class DynamicTrailingStop:
                 
         elif direction == 'SELL':
             proposed_stop = current_price + distance
-            if proposed_stop < current_stop:
+            if current_stop <= 0 or proposed_stop < current_stop:
                 new_stop = proposed_stop
             else:
                 new_stop = current_stop
@@ -88,7 +88,7 @@ class DynamicTrailingStop:
                 new_stop = be_floor
                 
             # Vérification finale: a-t-on vraiment bougé le stop vers le bas ?
-            if new_stop >= current_stop:
+            if current_stop > 0 and new_stop >= current_stop:
                 new_stop = None
 
         return new_stop

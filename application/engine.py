@@ -747,6 +747,10 @@ class Engine:
         )
 
         self.latest_signals[symbol] = signal
+        if signal and (getattr(signal, "atr", None) or 0.0) > 0:
+            if not hasattr(self, "_last_atr_by_symbol"):
+                self._last_atr_by_symbol = {}
+            self._last_atr_by_symbol[canonical_symbol] = float(signal.atr)
         if not signal:
             return
             
@@ -1072,10 +1076,12 @@ class Engine:
             effective_sl_pips = validated_signal.sl_pips or 20.0
             est_risk = effective_sl_pips * pip_val * volume
             
-            # Formule adaptative :
-            # - Compte standard (>= 100) : Max 3% du capital par trade (prudent/institutionnel)
-            # - Micro-compte (< 100) : Tolérance micro-lot (0.01 lot) max(2.00, 15% équité)
-            if account_equity >= 100.0:
+            # Formule adaptative (prise en compte des comptes Cent EUC/USC) :
+            # - Compte standard (>= 100 USD/EUR ou >= 10000 EUC/USC) : Max 3% du capital par trade
+            # - Micro-compte : Tolérance micro-lot (0.01 lot) max(2.00, 15% équité)
+            is_cent_account = str(account_ccy or "").upper() in ("EUC", "USC", "CNH_CENT")
+            std_equity_floor = 10000.0 if is_cent_account else 100.0
+            if account_equity >= std_equity_floor:
                 max_allowed_risk = account_equity * 0.03
                 threshold_label = f"3% de l'équité ({max_allowed_risk:.2f} {account_ccy})"
             else:
@@ -1092,7 +1098,7 @@ class Engine:
 
             # 7.3 Plafond de chaleur portefeuille sur positions du bot (Total Open SL Risk <= 3.5% équité)
             bot_open_positions = [p for p in (self.state_manager.positions or []) if getattr(p, "magic", 0) != 0]
-            if account_equity >= 100.0 and bot_open_positions:
+            if account_equity >= std_equity_floor and bot_open_positions:
                 open_heat = 0.0
                 for op in bot_open_positions:
                     op_raw_sym = getattr(op, "symbol", "") or ""
@@ -1730,11 +1736,14 @@ class Engine:
             canonical_sym = Config.canonicalize_symbol(p.symbol)
             pip_size = StrategyBase.get_pip_size(canonical_sym)
 
-            # --- True Dynamic ATR pour le Trailing Stop (résolution canonique pour alias broker) ---
+            # --- True Dynamic ATR pour le Trailing Stop (cache persistant + résolution canonique) ---
             signals_map = getattr(self, 'latest_signals', {}) or {}
             last_signal = signals_map.get(canonical_sym) or signals_map.get(p.symbol)
+            cached_atr = (getattr(self, '_last_atr_by_symbol', {}) or {}).get(canonical_sym, 0.0)
             if last_signal and (getattr(last_signal, 'atr', None) or 0.0) > 0:
                 atr_value = last_signal.atr * multiplier
+            elif cached_atr > 0:
+                atr_value = cached_atr * multiplier
             else:
                 # Proxy de secours si l'ATR réel n'est pas dispo
                 atr_value = 20.0 * pip_size * multiplier
@@ -1880,7 +1889,8 @@ class Engine:
             'XAGUSD': 11010,
             'SILVER': 11010,
         }
-        return magic_map.get(base, 10000 + abs(hash(base)) % 1000)
+        import zlib
+        return magic_map.get(base, 10000 + (zlib.crc32(base.encode("utf-8")) % 1000))
 
     async def _trailing_stop_worker(self):
         """
@@ -1888,6 +1898,7 @@ class Engine:
         S'exécute toutes les 2 secondes indépendamment du cycle d'analyse lourd.
         """
         logging.info("[Engine] 🛡️ Trailing Stop Worker démarré (2s interval).")
+        self._ts_future = None
         while self.running:
             try:
                 if (
@@ -1896,15 +1907,16 @@ class Engine:
                     and not self.state_manager.is_paused
                     and not getattr(self, "_broker_transitioning", False)
                 ):
-                    # Offload au thread pour ne pas bloquer l'event loop avec les appels réseau MT5 — timeout 4s strict
-                    try:
-                        _ts_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
-                        await asyncio.wait_for(
-                            asyncio.to_thread(self._apply_trailing_stops),
-                            timeout=_ts_timeout
-                        )
-                    except asyncio.TimeoutError:
-                        logging.warning("[Engine] ⏱️ Timeout (4s) sur trailing stop worker — modification SL ignorée ce tour.")
+                    if self._ts_future is not None and not self._ts_future.done():
+                        logging.debug("[Engine] Trailing stop précédent encore en cours — tick ignoré (anti-empilement).")
+                    else:
+                        # Offload au thread pour ne pas bloquer l'event loop avec les appels réseau MT5 — timeout 4s strict
+                        try:
+                            _ts_timeout = float(getattr(Config, "data_fetch_timeout", 4.0) or 4.0)
+                            self._ts_future = asyncio.ensure_future(asyncio.to_thread(self._apply_trailing_stops))
+                            await asyncio.wait_for(asyncio.shield(self._ts_future), timeout=_ts_timeout)
+                        except asyncio.TimeoutError:
+                            logging.warning("[Engine] ⏱️ Timeout (4s) sur trailing stop worker — modification SL ignorée ce tour.")
             except asyncio.CancelledError:
                 break
             except RuntimeError as e:
