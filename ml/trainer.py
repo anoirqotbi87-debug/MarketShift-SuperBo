@@ -338,7 +338,10 @@ class MLTrainer:
                 return {"status": "no_data_source", "reason": "Données historiques insuffisantes."}
 
             combined_df = pd.concat(all_dfs, ignore_index=True)
-            self.train(combined_df)
+            trained = self.train(combined_df)
+            if not trained:
+                self._last_train_status = "rejected"
+                return {"status": "rejected", "samples": len(combined_df)}
             self._last_train_status = "completed"
             return {"status": "completed", "samples": len(combined_df)}
 
@@ -498,7 +501,18 @@ class MLTrainer:
             return False
 
         try:
-            processed = self._build_features(df, drop_ambiguous_labels=True)
+            purge_gap = max(1, int(getattr(self, "PREDICTION_HORIZON", 5) or 5))
+            if 'symbol' in df.columns and df['symbol'].nunique(dropna=True) > 1:
+                proc_parts = []
+                for sym_val, sub_df in df.groupby('symbol', sort=False):
+                    sub_proc = self._build_features(sub_df, drop_ambiguous_labels=True)
+                    if sub_proc is not None and not sub_proc.empty:
+                        sub_proc = sub_proc.copy()
+                        sub_proc['symbol'] = sym_val
+                        proc_parts.append(sub_proc)
+                processed = pd.concat(proc_parts, ignore_index=True) if proc_parts else df.iloc[0:0]
+            else:
+                processed = self._build_features(df, drop_ambiguous_labels=True)
 
             min_samples = getattr(Config, 'ML_MIN_SAMPLES', 10000)
             if len(processed) < min_samples:
@@ -517,17 +531,33 @@ class MLTrainer:
                         logging.error(f"[MLTrainer] Erreur notification Telegram: {notif_err}")
                 return False
 
-            X = processed[self.FEATURE_COLUMNS].values
-            y = processed['label'].values
-
             from sklearn.model_selection import GridSearchCV, TimeSeriesSplit
 
-            purge_gap = max(1, int(getattr(self, "PREDICTION_HORIZON", 5) or 5))
-            train_idx, test_idx = self.purged_walk_forward_indices(
-                len(X), test_ratio=0.2, purge_gap=purge_gap
-            )
-            X_train, X_test = X[train_idx], X[test_idx]
-            y_train, y_test = y[train_idx], y[test_idx]
+            if 'symbol' in processed.columns and processed['symbol'].nunique(dropna=True) > 1:
+                tr_frames, te_frames = [], []
+                for _, sub_proc in processed.groupby('symbol', sort=False):
+                    if len(sub_proc) < 10:
+                        continue
+                    tr_s, te_s = self.purged_walk_forward_indices(
+                        len(sub_proc), test_ratio=0.2, purge_gap=purge_gap
+                    )
+                    tr_frames.append(sub_proc.iloc[tr_s])
+                    te_frames.append(sub_proc.iloc[te_s])
+                train_df_split = pd.concat(tr_frames, ignore_index=True)
+                test_df_split = pd.concat(te_frames, ignore_index=True)
+                X_train = train_df_split[self.FEATURE_COLUMNS].values
+                y_train = train_df_split['label'].values
+                X_test = test_df_split[self.FEATURE_COLUMNS].values
+                y_test = test_df_split['label'].values
+            else:
+                train_df_split = None
+                X = processed[self.FEATURE_COLUMNS].values
+                y = processed['label'].values
+                train_idx, test_idx = self.purged_walk_forward_indices(
+                    len(X), test_ratio=0.2, purge_gap=purge_gap
+                )
+                X_train, X_test = X[train_idx], X[test_idx]
+                y_train, y_test = y[train_idx], y[test_idx]
 
             scaler = StandardScaler()
             X_train_s = scaler.fit_transform(X_train)
@@ -607,7 +637,7 @@ class MLTrainer:
                     random_state=42,
                     scale_pos_weight=scale_pos_weight
                 )
-                grid_search = GridSearchCV(estimator=xgb, param_grid=param_grid, cv=tscv, scoring='accuracy', n_jobs=-1)
+                grid_search = GridSearchCV(estimator=xgb, param_grid=param_grid, cv=tscv, scoring='balanced_accuracy', n_jobs=-1)
                 grid_search.fit(X_train_s, y_train)
                 best_xgb = grid_search.best_estimator_
                 logging.info(f"[MLTrainer] Meilleurs paramètres XGBoost: {grid_search.best_params_}")
@@ -698,6 +728,13 @@ class MLTrainer:
                 
                 import json
                 from ml.drift_monitor import compute_feature_quantiles
+                quantiles_by_symbol = {}
+                if train_df_split is not None and 'symbol' in train_df_split.columns:
+                    for sym_val, sub_tr in train_df_split.groupby('symbol', sort=False):
+                        if len(sub_tr) >= 10:
+                            quantiles_by_symbol[str(sym_val)] = compute_feature_quantiles(
+                                sub_tr[self.FEATURE_COLUMNS].values, self.FEATURE_COLUMNS
+                            )
                 meta = {
                     "accuracy": float(accuracy),
                     "balanced_accuracy": float(bal_accuracy),
@@ -709,6 +746,7 @@ class MLTrainer:
                     "min_accuracy_threshold": float(min_accuracy),
                     "symbols": getattr(self, '_symbols', []),
                     "feature_quantiles": compute_feature_quantiles(X_train, self.FEATURE_COLUMNS),
+                    "feature_quantiles_by_symbol": quantiles_by_symbol,
                 }
                 with open(os.path.join(MODEL_DIR, "model_meta.json"), 'w') as f:
                     json.dump(meta, f, indent=2)

@@ -209,10 +209,13 @@ class SurveillanceAgent:
                 return
             with open(meta_path, "r", encoding="utf-8") as f:
                 meta = json.load(f)
-            quantiles = meta.get("feature_quantiles")
-            if not quantiles or not getattr(self.engine, "symbols", None):
+            if not getattr(self.engine, "symbols", None):
                 return
             sym = self.engine.symbols[0]
+            quantiles_by_sym = meta.get("feature_quantiles_by_symbol") or {}
+            quantiles = quantiles_by_sym.get(sym) or meta.get("feature_quantiles")
+            if not quantiles:
+                return
             df = self.engine.connector.get_historical_data(sym, 5, 120)
             if df is None or len(df) < 40:
                 return

@@ -44,6 +44,18 @@ def main():
         import traceback
         traceback.print_exc()
         sys.exit(1)
+    finally:
+        try:
+            from joblib.externals.loky import get_reusable_executor
+            get_reusable_executor().shutdown(wait=False, kill_workers=True)
+        except Exception:
+            pass
+        try:
+            from infrastructure.telegram_notifier import telegram_notifier
+            if telegram_notifier is not None and hasattr(telegram_notifier, "stop"):
+                telegram_notifier.stop(timeout=2.0)
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
