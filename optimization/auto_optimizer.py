@@ -165,71 +165,79 @@ class OptimizationJobManager:
                 adx_min: float = 12.0,
                 max_spread_to_atr: float = 0.30,
             ):
-                entries = slice_df[(slice_df['ml_confidence'] >= conf) & (slice_df['adx'] >= adx_min)]
-                if entries.empty:
+                if slice_df.empty or sl_m <= 0:
                     return None
+                ml_conf_arr = slice_df['ml_confidence'].to_numpy(dtype=np.float64)
+                adx_arr = slice_df['adx'].to_numpy(dtype=np.float64)
+                entry_indices = np.flatnonzero((ml_conf_arr >= conf) & (adx_arr >= adx_min))
+                if entry_indices.size == 0:
+                    return None
+
+                opens = slice_df['open'].to_numpy(dtype=np.float64)
+                highs = slice_df['high'].to_numpy(dtype=np.float64)
+                lows = slice_df['low'].to_numpy(dtype=np.float64)
+                closes = slice_df['close'].to_numpy(dtype=np.float64)
+                atrs = slice_df['atr'].to_numpy(dtype=np.float64)
+                dirs = slice_df['ml_direction'].to_numpy(dtype=np.int8)
+                n_bars = len(opens)
+                init_bal = float(initial_balance)
+
                 wins = 0
                 losses = 0
                 gross_profit = 0.0
                 gross_loss = 0.0
-                equity = float(initial_balance)
+                equity = init_bal
                 peak = equity
                 max_dd_pct = 0.0
                 trade_pnls = []
 
-                for idx, row in entries.iterrows():
-                    entry_idx = slice_df.index.get_loc(idx)
-                    if entry_idx >= len(slice_df) - 1:
+                for entry_idx in entry_indices:
+                    if entry_idx >= n_bars - 1:
                         continue
-                    future_df = slice_df.iloc[entry_idx + 1 : min(entry_idx + 51, len(slice_df))]
-                    if future_df.empty:
+                    start_f = entry_idx + 1
+                    end_f = min(entry_idx + 51, n_bars)
+                    if start_f >= end_f:
                         continue
-                    entry_price = float(future_df.iloc[0]['open'])
-                    atr = float(row['atr'])
-                    if atr <= 0 or sl_m <= 0:
+                    atr = float(atrs[entry_idx])
+                    if atr <= 0:
+                        continue
+                    direction = int(dirs[entry_idx])
+                    if direction != 1 and direction != -1:
                         continue
 
-                    direction = row['ml_direction']
-                    # Dimensionnement normalisé par risque (1% du capital initial par trade sur SL)
-                    # Évite les échelles aberrantes sur XAUUSD / Indices / Crypto (où ATR >> 0.0001)
+                    entry_price = float(opens[start_f])
                     sl_dist = atr * sl_m
-                    dollar_per_unit = (float(initial_balance) * 0.01) / sl_dist
+                    dollar_per_unit = (init_bal * 0.01) / sl_dist
                     # Coût d'exécution réaliste (spread + slippage ≈ 5% d'ATR)
                     exec_cost = (atr * 0.05) * dollar_per_unit
-                    pnl = 0.0
+
+                    f_low = lows[start_f:end_f]
+                    f_high = highs[start_f:end_f]
 
                     if direction == 1:
                         sl_price = entry_price - sl_dist
                         tp_price = entry_price + (atr * tp_m)
-                        hit_sl = (future_df['low'] <= sl_price).idxmax()
-                        hit_tp = (future_df['high'] >= tp_price).idxmax()
-                        sl_hit = future_df.loc[hit_sl, 'low'] <= sl_price
-                        tp_hit = future_df.loc[hit_tp, 'high'] >= tp_price
-                        if sl_hit and tp_hit:
-                            pnl = -(sl_dist * dollar_per_unit) if hit_sl < hit_tp else ((atr * tp_m) * dollar_per_unit)
-                        elif sl_hit:
-                            pnl = -(sl_dist * dollar_per_unit)
-                        elif tp_hit:
-                            pnl = (atr * tp_m) * dollar_per_unit
-                        else:
-                            pnl = (float(future_df.iloc[-1]['close']) - entry_price) * dollar_per_unit
-                    elif direction == -1:
+                        sl_mask = f_low <= sl_price
+                        tp_mask = f_high >= tp_price
+                    else:
                         sl_price = entry_price + sl_dist
                         tp_price = entry_price - (atr * tp_m)
-                        hit_sl = (future_df['high'] >= sl_price).idxmax()
-                        hit_tp = (future_df['low'] <= tp_price).idxmax()
-                        sl_hit = future_df.loc[hit_sl, 'high'] >= sl_price
-                        tp_hit = future_df.loc[hit_tp, 'low'] <= tp_price
-                        if sl_hit and tp_hit:
-                            pnl = -(sl_dist * dollar_per_unit) if hit_sl < hit_tp else ((atr * tp_m) * dollar_per_unit)
-                        elif sl_hit:
-                            pnl = -(sl_dist * dollar_per_unit)
-                        elif tp_hit:
-                            pnl = (atr * tp_m) * dollar_per_unit
-                        else:
-                            pnl = (entry_price - float(future_df.iloc[-1]['close'])) * dollar_per_unit
+                        sl_mask = f_high >= sl_price
+                        tp_mask = f_low <= tp_price
+
+                    sl_hit = bool(sl_mask.any())
+                    tp_hit = bool(tp_mask.any())
+                    if sl_hit and tp_hit:
+                        hit_sl = int(np.argmax(sl_mask))
+                        hit_tp = int(np.argmax(tp_mask))
+                        pnl = -(sl_dist * dollar_per_unit) if hit_sl < hit_tp else ((atr * tp_m) * dollar_per_unit)
+                    elif sl_hit:
+                        pnl = -(sl_dist * dollar_per_unit)
+                    elif tp_hit:
+                        pnl = (atr * tp_m) * dollar_per_unit
                     else:
-                        continue
+                        close_end = float(closes[end_f - 1])
+                        pnl = ((close_end - entry_price) if direction == 1 else (entry_price - close_end)) * dollar_per_unit
 
                     pnl -= exec_cost
                     trade_pnls.append(pnl)
@@ -252,7 +260,7 @@ class OptimizationJobManager:
                     return None
                 net_profit = gross_profit - gross_loss
                 win_rate_pct = (wins / n_trades) * 100.0
-                sharpe = (net_profit / initial_balance) / (max_dd_pct / 100.0 + 0.01)
+                sharpe = (net_profit / init_bal) / (max_dd_pct / 100.0 + 0.01)
                 return {
                     "netProfit": round(net_profit, 2),
                     "winRate": round(win_rate_pct, 2),
@@ -283,6 +291,7 @@ class OptimizationJobManager:
                 eff_conf = max(float(conf), ml_thr * 100.0)
                 is_res = _evaluate_slice(is_df, eff_conf, sl_m, tp_m, adx_min=float(adx_min), max_spread_to_atr=float(max_spread_to_atr))
                 self.jobs[job_id]["progress"] = progress_pct
+                time.sleep(0.005)  # Cède le GIL à Uvicorn entre deux essais Optuna
                 if not is_res or is_res["totalTrades"] < min_is_trades:
                     return -10.0
 

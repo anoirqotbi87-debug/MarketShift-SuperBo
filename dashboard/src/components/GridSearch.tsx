@@ -140,6 +140,7 @@ export default function GridSearch() {
   const [appliedRank, setAppliedRank] = useState<number | null>(null);
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollFailCountRef = useRef(0);
 
   // 1. Au chargement : restaurer le dernier résultat mis en cache par le backend
   useEffect(() => {
@@ -216,13 +217,25 @@ export default function GridSearch() {
   useEffect(() => {
     if (!jobId) {
       if (pollRef.current) clearInterval(pollRef.current);
+      pollFailCountRef.current = 0;
       return;
     }
 
+    pollFailCountRef.current = 0;
     pollRef.current = setInterval(async () => {
       try {
         const st = await fetchOptimizeStatus(jobId);
-        if (!st) return;
+        if (!st) {
+          pollFailCountRef.current += 1;
+          if (pollFailCountRef.current >= 10) {
+            if (pollRef.current) clearInterval(pollRef.current);
+            setRunning(false);
+            setJobId(null);
+            setStatusMsg("Backend injoignable ou délai dépassé lors du suivi du job.");
+          }
+          return;
+        }
+        pollFailCountRef.current = 0;
 
         if (typeof st.progress === "number" && st.progress > 0) {
           setProgress(Math.min(100, st.progress));
@@ -240,23 +253,33 @@ export default function GridSearch() {
           setJobId(null);
           setProgress(100);
           setStatusMsg("Optimisation terminée avec succès.");
-        } else if (st.status === "error") {
+        } else if (st.status === "error" || st.status === "no_ml_data" || st.status === "not_found") {
           if (pollRef.current) clearInterval(pollRef.current);
           setRunning(false);
           setJobId(null);
-          setStatusMsg(`Erreur lors de l'optimisation : ${st.error ?? "Inconnue"}`);
+          setStatusMsg(
+            st.error ??
+              (st.status === "not_found"
+                ? "Job d'optimisation introuvable (serveur redémarré)."
+                : "Optimisation impossible : données ou modèle ML indisponibles."),
+          );
         } else {
-          setStatusMsg(`Simulation vectorielle en cours... (${st.progress ?? progress}%)`);
+          const pct = typeof st.progress === "number" ? st.progress : undefined;
+          setStatusMsg(
+            pct !== undefined
+              ? `Simulation vectorielle en cours... (${pct}%)`
+              : "Simulation vectorielle en cours...",
+          );
         }
       } catch {
-        // En cas d'erreur transitoire réseau, on continue le polling
+        pollFailCountRef.current += 1;
       }
     }, 1500);
 
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [jobId, config.objective, progress]);
+  }, [jobId, config.objective]);
 
   // 4. Application en 1-clic des paramètres optimaux à la production
   const applyToProduction = async (row: GridResultRow) => {

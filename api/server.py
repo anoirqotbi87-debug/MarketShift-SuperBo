@@ -2791,7 +2791,7 @@ async def run_auto_optimizer(
         return {"error": str(e)}
 
 @app.get("/optimize/status/{job_id}")
-def get_optimization_status(job_id: str, api_key: str = Depends(verify_api_key)):
+async def get_optimization_status(job_id: str, api_key: str = Depends(verify_api_key)):
     from optimization.auto_optimizer import optimizer_manager
     raw = optimizer_manager.get_job_status(job_id)
     if not isinstance(raw, dict):
