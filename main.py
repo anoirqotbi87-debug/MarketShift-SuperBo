@@ -87,6 +87,7 @@ def main():
     surveillance = SurveillanceAgent(engine)
     surveillance.start()
 
+    tg_bot = None
     if Config.is_telegram_enabled and getattr(Config, "TELEGRAM_BOT_INTERACTIVE", True):
         try:
             from api import server as api_server
@@ -106,7 +107,14 @@ def main():
     api_host = os.getenv("API_HOST", "127.0.0.1")
     api_port = int(os.getenv("API_PORT", "8000"))
     logging.info(f"Démarrage du serveur API sur http://{api_host}:{api_port}")
-    uvicorn.run(app, host=api_host, port=api_port, log_level="info")
+    try:
+        uvicorn.run(app, host=api_host, port=api_port, log_level="info")
+    finally:
+        if tg_bot is not None:
+            try:
+                tg_bot.stop(timeout=3.0)
+            except Exception:
+                pass
 
 if __name__ == "__main__":
     import multiprocessing

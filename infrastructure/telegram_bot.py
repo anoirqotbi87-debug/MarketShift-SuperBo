@@ -287,6 +287,7 @@ class TelegramBotController:
     # ── Boucle de Long Polling ────────────────────────────────────────────────
 
     def _poll_loop(self) -> None:
+        self._api_call("deleteWebhook", {"drop_pending_updates": False}, timeout=5.0)
         self._register_commands()
         if self.send_startup_menu:
             text, markup = self.render_menu()

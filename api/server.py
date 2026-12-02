@@ -355,7 +355,7 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
         # on envoie un snapshot minimal (le client, par ex. le dashboard, reste
         # cohérent et la boucle keep-alive peut continuer).
         try:
-            snapshot = _build_ws_snapshot()
+            snapshot = await asyncio.wait_for(asyncio.to_thread(_build_ws_snapshot), timeout=2.5)
         except Exception as e:
             logging.error(f"[WebSocket] Snapshot indisponible, envoi d'un snapshot minimal : {e}")
             snapshot = _minimal_ws_snapshot()
@@ -390,7 +390,7 @@ async def _broadcast_loop():
         await asyncio.sleep(2)
         if _ws_manager.active_connections:
             try:
-                data = _build_ws_snapshot()
+                data = await asyncio.wait_for(asyncio.to_thread(_build_ws_snapshot), timeout=2.5)
                 await _ws_manager.broadcast(data)
             except Exception as e:
                 logging.debug(f"[WebSocket] Erreur broadcast: {e}")
@@ -1848,7 +1848,22 @@ def execute_trade(req: TradeRequest, api_key: str = Depends(verify_api_key)):
         "magic": order_magic or 0,
         "order_comment": order_comment,
     }
-    result = _engine._execute_order_with_pause_gate(manual_payload)
+    try:
+        result = _engine._execute_order_with_pause_gate(manual_payload)
+    except Exception as exec_exc:
+        if use_idem:
+            idempotency_store.update_status(
+                req.idem_key,
+                ORDER_STATUS_INDETERMINATE,
+                reason=f"execute_order exception: {exec_exc}",
+            )
+            raise HTTPException(
+                status_code=504,
+                detail=(
+                    f"INDETERMINATE : exception d'exécution pour idem_key {req.idem_key!r}: {exec_exc}"
+                ),
+            )
+        raise HTTPException(status_code=500, detail=f"Échec d'exécution de l'ordre : {exec_exc}")
 
     if not result:
         # En cas d'échec explicite (retcode != DONE), un doute subsiste sur la présence
