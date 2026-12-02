@@ -141,6 +141,8 @@ class MLTrainer:
         self._sample_count: int = 0
         self._last_trained: Optional[str] = None
         self._lock = threading.Lock()
+        self._process_lock = threading.Lock()
+        self._retrain_process = None
         self._retrain_thread: Optional[threading.Thread] = None
         self._running = False
         self._load_models()
@@ -226,36 +228,75 @@ class MLTrainer:
     def stop(self) -> None:
         self._running = False
 
-    def force_retrain(self) -> None:
-        """Démarre un ré-entraînement forcé manuellement (Bouton UI)."""
-        if not ML_AVAILABLE or not getattr(self, '_symbols', None):
-            logging.warning("[MLTrainer] Impossible de forcer l'entraînement (ML non dispo ou symboles absents).")
-            return
-        logging.info("[MLTrainer] 🚀 FORCE RETRAIN: Lancement manuel du ML-Worker (Processus Fantôme)...")
+    @property
+    def is_retraining(self) -> bool:
+        """Indique si un processus ML-Worker est actuellement actif."""
+        with self._process_lock:
+            proc = self._retrain_process
+            if proc is None:
+                return False
+            return proc.poll() is None
+
+    @property
+    def last_train_status(self) -> str:
+        return self._last_train_status or "idle"
+
+    def _spawn_worker_process(self) -> str:
+        """Lance un unique ML-Worker en arrière-plan (single-flight)."""
         import subprocess
         import sys
-        
-        symbols_str = ",".join(self._symbols)
-        worker_script = os.path.join(os.path.dirname(__file__), "ml_worker.py")
-        subprocess.Popen([sys.executable, worker_script, "--symbols", symbols_str])
+
+        with self._process_lock:
+            if self._retrain_process is not None and self._retrain_process.poll() is None:
+                logging.info(
+                    f"[MLTrainer] ⏳ Ré-entraînement déjà en cours (PID {self._retrain_process.pid}) — requête ignorée."
+                )
+                return "already_running"
+
+            symbols_str = ",".join(self._symbols)
+            worker_script = os.path.join(os.path.dirname(__file__), "ml_worker.py")
+            self._last_train_status = "running"
+            self._retrain_process = subprocess.Popen(
+                [sys.executable, worker_script, "--symbols", symbols_str]
+            )
+            logging.info(
+                f"[MLTrainer] 🚀 ML-Worker démarré (PID {self._retrain_process.pid}) pour {len(self._symbols)} symboles."
+            )
+            return "started"
+
+    def force_retrain(self) -> str:
+        """Démarre un ré-entraînement forcé manuellement (Bouton UI / Telegram)."""
+        if not ML_AVAILABLE or not getattr(self, '_symbols', None):
+            logging.warning("[MLTrainer] Impossible de forcer l'entraînement (ML non dispo ou symboles absents).")
+            self._last_train_status = "unavailable"
+            return "unavailable"
+        return self._spawn_worker_process()
 
     def _auto_retrain_loop(self) -> None:
         """Surveille le disque pour recharger les modèles (Hot-Reload) et lance les Workers toutes les 4h."""
         last_mtime = self._xgb_latest_mtime()
-            
+
         last_train_time = time.time()
-        
+
         while self._running:
             now = time.time()
-            
+
+            # 0. Vérifier si un ML-Worker vient de se terminer
+            with self._process_lock:
+                proc = self._retrain_process
+                if proc is not None:
+                    rc = proc.poll()
+                    if rc is not None:
+                        if rc == 0:
+                            self._last_train_status = "completed"
+                        else:
+                            self._last_train_status = "error"
+                            logging.error(f"[MLTrainer] ❌ ML-Worker terminé en erreur (code={rc}). Consultez marketshift.log.")
+                        self._retrain_process = None
+
             # 1. Faut-il lancer un nouvel entraînement ?
             if (now - last_train_time) > (self.RETRAIN_INTERVAL_HOURS * 3600):
-                logging.info("[MLTrainer] 🚀 Lancement du ML-Worker (Processus Fantôme) en arrière-plan...")
-                import subprocess
-                import sys
-                symbols_str = ",".join(self._symbols)
-                worker_script = os.path.join(os.path.dirname(__file__), "ml_worker.py")
-                subprocess.Popen([sys.executable, worker_script, "--symbols", symbols_str])
+                self._spawn_worker_process()
                 last_train_time = now
                 
             # 2. Hot-Reloading: Les modèles sur le disque ont-ils été mis à jour par le ML-Worker ?

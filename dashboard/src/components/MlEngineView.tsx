@@ -82,9 +82,13 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
     load();
     loadLatency();
     const id = setInterval(loadLatency, 2000);
+    const statusId = setInterval(() => {
+      if (!document.hidden) load();
+    }, 6000);
     return () => {
       cancelled = true;
       clearInterval(id);
+      clearInterval(statusId);
     };
   }, [loadLatency]);
 
@@ -110,12 +114,14 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
     setRetraining(true);
     setRetrainMsg(null);
     try {
-      const res = await retrainMlModel();
-      setRetrainMsg(
-        res && !res.error
-          ? "Ré-entraînement lancé avec succès"
-          : "Backend injoignable — ré-entraînement impossible (simulation)",
-      );
+      const res = await retrainMlModel() as { status?: string; message?: string; error?: string } | null;
+      if (!res || res.error || res.status === "error") {
+        setRetrainMsg(res?.message || "Backend injoignable — ré-entraînement impossible");
+      } else if (res.status === "already_running") {
+        setRetrainMsg(res.message || "Ré-entraînement déjà en cours en arrière-plan…");
+      } else {
+        setRetrainMsg(res.message || "Ré-entraînement démarré en arrière-plan (1–3 min) — suivi automatique actif.");
+      }
       const s = await fetchMlStatus();
       if (s) setStatus(s);
     } finally {
@@ -175,15 +181,34 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
             </p>
           </div>
 
+          {status?.retraining && (
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-[11px] text-violet-200">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-violet-300" />
+              <span>Ré-entraînement ML en cours en arrière-plan…</span>
+            </div>
+          )}
+
           <button
             onClick={handleRetrain}
-            disabled={retraining}
+            disabled={retraining || Boolean(status?.retraining)}
             className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-violet-800 bg-violet-500/10 px-3 py-2 text-xs font-semibold text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
           >
-            {retraining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCcw className="h-3.5 w-3.5" />}
-            {retraining ? "Ré-entraînement…" : "Ré-entraîner le modèle"}
+            {retraining || status?.retraining ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCcw className="h-3.5 w-3.5" />
+            )}
+            {status?.retraining
+              ? "Entraînement en cours…"
+              : retraining
+                ? "Démarrage…"
+                : "Ré-entraîner le modèle"}
           </button>
-          {retrainMsg && <p className="mt-2 text-center font-mono text-[10px] text-zinc-400">{retrainMsg}</p>}
+          {retrainMsg && (
+            <p className="mt-2 rounded-md border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-center font-mono text-[11px] text-emerald-300">
+              {retrainMsg}
+            </p>
+          )}
         </div>
 
         <div className="card p-4">

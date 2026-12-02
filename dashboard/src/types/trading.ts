@@ -458,6 +458,8 @@ export interface MlStatus {
   confidenceThreshold: number;
   featureImportances?: Array<{ feature: string; importance: number }> | Record<string, number>;
   retrainIntervalHours: number;
+  retraining?: boolean;
+  lastTrainStatus?: string;
 }
 
 export interface PredictResponse {

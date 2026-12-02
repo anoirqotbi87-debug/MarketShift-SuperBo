@@ -1189,6 +1189,8 @@ def get_ml_status(api_key: str = Depends(verify_api_key)):
         "featureImportances":   importances_list,
         "rawFeatureImportances": raw_importances,
         "retrainIntervalHours": trainer.RETRAIN_INTERVAL_HOURS,
+        "retraining":           bool(getattr(trainer, "is_retraining", False)),
+        "lastTrainStatus":      getattr(trainer, "last_train_status", "idle"),
     }
 
 
@@ -2692,8 +2694,12 @@ async def force_ml_retrain(api_key: str = Depends(verify_api_key)):
     """Déclenche le ré-entraînement manuel."""
     if not _engine or not _engine.ml_trainer:
         return {"status": "error", "message": "Moteur ML non initialisé"}
-    _engine.ml_trainer.force_retrain()
-    return {"status": "success", "message": "Entraînement manuel démarré"}
+    outcome = _engine.ml_trainer.force_retrain()
+    if outcome == "already_running":
+        return {"status": "already_running", "message": "Un ré-entraînement ML est déjà en cours en arrière-plan."}
+    if outcome == "unavailable":
+        return {"status": "error", "message": "Ré-entraînement impossible (ML indisponible ou aucun symbole actif)."}
+    return {"status": "success", "message": "Entraînement manuel démarré en arrière-plan (1–3 min)."}
 
 
 @app.post("/optimize")
