@@ -399,7 +399,7 @@ export async function startOptimize(params: {
 }
 
 export async function fetchOptimizeStatus(jobId: string): Promise<OptimizeJobStatus | null> {
-  return request<OptimizeJobStatus>(`/optimize/status/${encodeURIComponent(jobId)}`);
+  return request<OptimizeJobStatus>(`/optimize/status/${encodeURIComponent(jobId)}`, undefined, 15000);
 }
 
 export async function applyOptimalSettings(
