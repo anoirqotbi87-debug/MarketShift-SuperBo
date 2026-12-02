@@ -129,6 +129,20 @@ class PreTradeValidator:
                 )
                 execution_metrics.record_pretrade_rejection("ROLLOVER_DEAD_ZONE")
                 return False
+            if getattr(Config, "SESSION_FILTER_ENABLED", False):
+                start_h = int(getattr(Config, "SESSION_START_UTC", 7))
+                end_h = int(getattr(Config, "SESSION_END_UTC", 20))
+                in_session = (
+                    (start_h <= utc_now.hour < end_h)
+                    if start_h < end_h
+                    else not (end_h <= utc_now.hour < start_h)
+                )
+                if not in_session:
+                    logging.warning(
+                        f"[Validator] 🚫 Rejet: Hors session active ({utc_now:%H:%M} UTC, fenêtre {start_h:02d}h-{end_h:02d}h UTC) sur {signal.symbol}."
+                    )
+                    execution_metrics.record_pretrade_rejection("OUTSIDE_TRADING_SESSION")
+                    return False
 
         # 3.2 Ratio Spread / ATR (configurable par symbole via Config.get_max_spread_to_atr)
         sig_atr = getattr(signal, "atr", None)

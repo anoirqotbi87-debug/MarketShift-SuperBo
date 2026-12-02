@@ -59,6 +59,24 @@ def test_usdjpy_spread_threshold_allows_exness_normal_spread():
     assert validator.validate_signal(_make_signal("USDJPYm"), account, 6.5) is False
 
 
+def test_session_filter_blocks_offhours_forex_but_allows_crypto(monkeypatch):
+    from datetime import datetime, timezone
+    from unittest.mock import patch
+    from infrastructure.config import Config
+
+    monkeypatch.setattr(Config, "SESSION_FILTER_ENABLED", True)
+    monkeypatch.setattr(Config, "SESSION_START_UTC", 7)
+    monkeypatch.setattr(Config, "SESSION_END_UTC", 20)
+
+    account = _make_account()
+    validator = PreTradeValidator()
+    off_hour = datetime(2026, 12, 2, 3, 0, tzinfo=timezone.utc)
+    with patch("datetime.datetime") as mock_dt:
+        mock_dt.now.return_value = off_hour
+        assert validator.validate_signal(_make_signal("EURUSDm"), account, 1.0) is False
+        assert validator.validate_signal(_make_signal("BTCUSDm"), account, 30.0) is True
+
+
 def test_position_sizer_keeps_broker_min_with_warning(caplog):
     sizer = PositionSizer()
     account = _make_account(balance=500.0)
