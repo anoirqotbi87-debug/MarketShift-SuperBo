@@ -48,17 +48,24 @@ class EMACrossoverStrategy(StrategyBase):
                 window=14
             )
             current_adx = adx_indicator.adx().iloc[-1]
-            if pd.isna(current_adx) or current_adx < 15.0:
+            if pd.isna(current_adx) or current_adx < 18.0:
                 return None # Marché en range, on ignore le croisement
 
-            # Filtre Volume supprimé pour le Forex (souvent non représentatif)
+            # Filtre Tendance Macro EMA200 si historique suffisant
+            macro_bullish = True
+            macro_bearish = True
+            if len(close_prices) >= 200:
+                ema_200 = ta.trend.ema_indicator(close_prices, window=200).iloc[-1]
+                if not pd.isna(ema_200):
+                    macro_bullish = close_prices.iloc[-1] > ema_200
+                    macro_bearish = close_prices.iloc[-1] < ema_200
 
             # Calculer SL/TP basés sur l'ATR
             pip_size = self.get_pip_size(symbol)
             sl_pips, tp_pips, atr = self.compute_sl_tp_pips(self._df, pip_size, symbol=symbol)
 
             # Golden Cross (Achat)
-            if current_short > current_long and prev_short <= prev_long:
+            if macro_bullish and current_short > current_long and prev_short <= prev_long:
                 logging.debug(
                     f"[{self.name}] 🟢 GOLDEN CROSS sur {symbol} | "
                     f"ATR={atr:.5f} | SL={sl_pips:.1f}p | TP={tp_pips:.1f}p"
@@ -66,7 +73,7 @@ class EMACrossoverStrategy(StrategyBase):
                 return Signal(
                     symbol=symbol,
                     direction=OrderType.BUY,
-                    confidence=0.85,
+                    confidence=0.70,
                     source=self.name,
                     sl_pips=sl_pips,
                     tp_pips=tp_pips,
@@ -74,7 +81,7 @@ class EMACrossoverStrategy(StrategyBase):
                 )
 
             # Death Cross (Vente)
-            if current_short < current_long and prev_short >= prev_long:
+            if macro_bearish and current_short < current_long and prev_short >= prev_long:
                 logging.debug(
                     f"[{self.name}] 🔴 DEATH CROSS sur {symbol} | "
                     f"ATR={atr:.5f} | SL={sl_pips:.1f}p | TP={tp_pips:.1f}p"
@@ -82,7 +89,7 @@ class EMACrossoverStrategy(StrategyBase):
                 return Signal(
                     symbol=symbol,
                     direction=OrderType.SELL,
-                    confidence=0.85,
+                    confidence=0.70,
                     source=self.name,
                     sl_pips=sl_pips,
                     tp_pips=tp_pips,
