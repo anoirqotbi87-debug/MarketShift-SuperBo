@@ -141,6 +141,8 @@ function EquityChartComponent({ data1D, data1M, benchmark, loading, connected = 
                 tick={{ fill: "#71717a", fontSize: 10, fontFamily: "var(--font-jetbrains)" }}
                 tickLine={false}
                 axisLine={{ stroke: "#27272a" }}
+                minTickGap={36}
+                interval="preserveStartEnd"
               />
               <YAxis
                 stroke="#52525b"

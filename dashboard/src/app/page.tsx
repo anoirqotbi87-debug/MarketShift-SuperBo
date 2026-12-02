@@ -305,6 +305,7 @@ export default function DashboardPage() {
                   signals={snapshot.signals ?? EMPTY_SIGNALS}
                   ml={snapshot.ml ?? DEFAULT_ML}
                   executionMetrics={snapshot.executionMetrics}
+                  currency={snapshot.account?.currency || "USD"}
                 />
 
                 <ActivePositions
