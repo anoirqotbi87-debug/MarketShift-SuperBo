@@ -405,10 +405,37 @@ export async function fetchOptimizeStatus(jobId: string): Promise<OptimizeJobSta
 export async function applyOptimalSettings(
   payload: ApplySettingsPayload,
 ): Promise<ApplySettingsResponse | null> {
-  return request<ApplySettingsResponse>("/apply-optimal-settings", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  const controller = new AbortController();
+  const timer = typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 10000) : null;
+  try {
+    const key = getApiKey();
+    const res = await fetch(`${currentApiUrl}/apply-optimal-settings`, {
+      method: "POST",
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(key ? { "X-API-Key": key } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401 || res.status === 403) {
+      setAuthErrorStatus(res.status);
+      return { error: `Authentification requise (${res.status}).` };
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const detail =
+        (data && (data.detail || data.error || data.message)) ||
+        `Erreur HTTP ${res.status}`;
+      return { error: String(detail) };
+    }
+    setAuthErrorStatus(null);
+    return data as ApplySettingsResponse;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
 }
 
 // ────────────────────────────────────────────────────────────────────────────

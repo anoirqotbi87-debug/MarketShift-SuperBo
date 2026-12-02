@@ -360,12 +360,12 @@ class OptimizationJobManager:
                 logging.info(f"[AutoOptimizer] Lancement Optuna TPE ({n_trials} essais WFO IS/OOS) sur {symbol}...")
 
                 def _opt_objective(trial):
-                    conf = trial.suggest_int("confThreshold", 55, 85, step=5)
+                    conf = trial.suggest_int("confThreshold", 58, 85, step=3)
                     sl_m = trial.suggest_float("slMult", 1.0, 3.0, step=0.25)
                     tp_min = round(max(1.5, sl_m * 1.2) * 4) / 4
                     tp_m = trial.suggest_float("tpMult", tp_min, 4.0, step=0.25)
                     adx_min = trial.suggest_int("adxMin", 12, 22, step=1)
-                    ml_threshold = trial.suggest_float("mlThreshold", 0.52, 0.64, step=0.02)
+                    ml_threshold = trial.suggest_float("mlThreshold", 0.58, 0.64, step=0.02)
                     max_spread_atr = trial.suggest_float("maxSpreadToAtr", 0.15, 0.40, step=0.05)
                     prog = min(95, int(((trial.number + 1) / n_trials) * 95))
                     return _record_trial(
@@ -384,7 +384,7 @@ class OptimizationJobManager:
                 )
                 study.optimize(_opt_objective, n_trials=n_trials, show_progress_bar=False)
             except ImportError:
-                conf_thresholds = [55, 60, 65, 70, 75, 80]
+                conf_thresholds = [58, 60, 65, 70, 75, 80]
                 sl_multipliers = [1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
                 total_iterations = len(conf_thresholds) * len(sl_multipliers)
                 current_iter = 0
