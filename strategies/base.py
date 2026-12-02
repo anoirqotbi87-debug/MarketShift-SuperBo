@@ -101,7 +101,7 @@ class StrategyBase(IStrategy):
 
         # Limites de sécurité dynamiques selon l'actif pour immuniser contre le spread et le bruit
         # sans jamais forcer un SL disproportionné par rapport au cours réel de l'actif.
-        if any(idx in s for idx in ['US30', 'US100', 'US500', 'GER40', 'DAX', 'NAS', 'SPX', 'DJ30', 'DE40']) or (not s and pip_size >= 1.0):
+        if any(idx in s for idx in ['US30', 'US100', 'US500', 'USTEC', 'GER40', 'DAX', 'NAS', 'SPX', 'DJ30', 'DE40']) or (not s and pip_size >= 1.0):
             sl_pips = max(20.0, min(sl_pips, 2000.0))
             tp_pips = max(40.0, min(tp_pips, 4000.0))
         elif 'BTC' in s:
