@@ -103,8 +103,10 @@ class PreTradeValidator:
             max_spread = 25.0
         elif sym_canonical == 'US500':
             max_spread = 10.0
-        elif sym_canonical in ['EURUSD', 'GBPUSD', 'USDJPY']:
+        elif sym_canonical in ['EURUSD', 'GBPUSD']:
             max_spread = 3.0
+        elif sym_canonical == 'USDJPY':
+            max_spread = 5.5
 
         logging.debug(f"[Validator] [{signal.symbol}] Spread check: actuel={current_spread_pips:.2f} pips | max_autorisé={max_spread} pips")
 

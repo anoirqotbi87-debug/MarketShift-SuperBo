@@ -490,6 +490,16 @@ class MLPredictor:
                 )
                 return None
         else:
+            tech_conf = float(getattr(signal, "confidence", 0.0) or 0.0)
+            if confidence < confidence_threshold and tech_conf >= 0.75:
+                signal.metadata['ml_validated'] = True
+                signal.metadata['ml_neutral_bypass'] = True
+                signal.metadata['ml_engine_mode'] = res.engine_mode
+                logging.info(
+                    f"[MLPredictor] ⚖️ IA neutre ({direction} @ {confidence:.1%} < {confidence_threshold:.1%}) — "
+                    f"Signal technique fort {signal_dir} ({tech_conf:.0%}) autorisé sur {symbol}"
+                )
+                return signal
             logging.warning(
                 f"[MLPredictor] 🚫 VETO ML : Signal {signal_dir} sur {symbol} REJETÉ "
                 f"(L'IA veut {direction} à {confidence:.1%})"

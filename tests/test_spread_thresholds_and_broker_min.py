@@ -52,6 +52,13 @@ def test_indices_and_silver_canonical_spread_thresholds():
         assert validator.validate_signal(_make_signal(symbol), account, bad_spread) is False
 
 
+def test_usdjpy_spread_threshold_allows_exness_normal_spread():
+    account = _make_account()
+    validator = PreTradeValidator()
+    assert validator.validate_signal(_make_signal("USDJPYm"), account, 4.5) is True
+    assert validator.validate_signal(_make_signal("USDJPYm"), account, 6.5) is False
+
+
 def test_position_sizer_keeps_broker_min_with_warning(caplog):
     sizer = PositionSizer()
     account = _make_account(balance=500.0)

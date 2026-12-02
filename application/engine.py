@@ -794,7 +794,7 @@ class Engine:
             _adx_min = float(
                 getattr(Config, "ADX_MIN_REBOUND", 15.0)
                 if _is_pure_rebound
-                else getattr(Config, "ADX_MIN_TREND", 18.0)
+                else getattr(Config, "ADX_MIN_TREND", 15.0)
             )
             if current_adx < _adx_min and signal.confidence < 0.85:
                 logging.info(
