@@ -68,6 +68,9 @@ class AppConfig(BaseSettings):
     ML_MIN_SAMPLES: int = Field(10000, ge=100, description="Nombre minimal de barres requises pour valider un ré-entraînement ML")
     ML_INFERENCE_TIMEOUT_SECONDS: float = Field(2.5, ge=0.2, le=5.0, description="Budget de latence par requête ML asynchrone (pool C2)")
     SLIPPAGE_ALERT_PIPS: float = Field(5.0, ge=0.5, le=100.0, description="Seuil alerte slippage par ordre en pips")
+    SESSION_FILTER_ENABLED: bool = Field(False, description="Active le filtre horaire de session (hors crypto)")
+    SESSION_START_UTC: int = Field(7, ge=0, le=23, description="Heure UTC d'ouverture de session (Londres)")
+    SESSION_END_UTC: int = Field(20, ge=0, le=23, description="Heure UTC de fermeture de session (New York)")
 
     @field_validator("ML_CONFIDENCE_THRESHOLD", mode="before")
     @classmethod
