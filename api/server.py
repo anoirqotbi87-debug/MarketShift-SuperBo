@@ -2747,7 +2747,7 @@ async def run_auto_optimizer(
                 tf_m5 = mt5.TIMEFRAME_M5
             except ImportError:
                 tf_m5 = 5
-            df = _engine.connector.get_historical_data(symbol, tf_m5, 1000)
+            df = await asyncio.to_thread(_engine.connector.get_historical_data, symbol, tf_m5, 1000)
             if df is None or df.empty:
                 aliases = {
                     "XAUUSD": ["GOLD", "XAUUSD#", "GOLDmicro"],
@@ -2757,7 +2757,7 @@ async def run_auto_optimizer(
                 base_symbol = symbol.replace("#", "").upper()
                 if base_symbol in aliases:
                     for alias in aliases[base_symbol]:
-                        df = _engine.connector.get_historical_data(alias, mt5.TIMEFRAME_M5, 1000)
+                        df = await asyncio.to_thread(_engine.connector.get_historical_data, alias, tf_m5, 1000)
                         if df is not None and not df.empty:
                             symbol = alias
                             logging.info(f"[API] Fallback Optimizer réussi : utilisation de l'alias {alias}")

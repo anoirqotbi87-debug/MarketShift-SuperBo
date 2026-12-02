@@ -69,7 +69,11 @@ class RsiMacdStrategy(StrategyBase):
             # 1. Tendance macro haussière
             # 2. RSI en hausse mais pas encore suracheté
             # 3. MACD s'incurve à la hausse
-            buy_rsi_bounce = current_rsi > prev_rsi and current_rsi < 55
+            buy_rsi_bounce = (
+                current_rsi > prev_rsi
+                and prev_rsi <= max(self.rsi_oversold + 12, 42)
+                and current_rsi < 55
+            )
             if macro_trend_bullish and buy_rsi_bounce and current_macd_diff > prev_macd_diff:
                 logging.debug(
                     f"[{self.name}] 🟢 Signal d'achat sur {symbol} (RSI rebond: {prev_rsi:.1f}->{current_rsi:.1f}) | ADX={current_adx:.1f} | "
@@ -89,7 +93,11 @@ class RsiMacdStrategy(StrategyBase):
             # 1. Tendance macro baissière
             # 2. RSI en baisse mais pas encore survendu
             # 3. MACD s'incurve à la baisse
-            sell_rsi_bounce = current_rsi < prev_rsi and current_rsi > 45
+            sell_rsi_bounce = (
+                current_rsi < prev_rsi
+                and prev_rsi >= min(self.rsi_overbought - 12, 58)
+                and current_rsi > 45
+            )
             if macro_trend_bearish and sell_rsi_bounce and current_macd_diff < prev_macd_diff:
                 logging.debug(
                     f"[{self.name}] 🔴 Signal de vente sur {symbol} (RSI: {current_rsi:.2f}) | ADX={current_adx:.1f} | "
