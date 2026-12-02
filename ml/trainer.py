@@ -629,13 +629,18 @@ class MLTrainer:
                     optimizer = optim.Adam(lstm_model.parameters(), lr=0.001)
                     
                     epochs = 10
+                    batch_size = 1024
+                    n_seq = len(X_tensor)
                     lstm_model.train()
                     for epoch in range(epochs):
-                        optimizer.zero_grad()
-                        outputs = lstm_model(X_tensor)
-                        loss = criterion(outputs, y_tensor)
-                        loss.backward()
-                        optimizer.step()
+                        perm = torch.randperm(n_seq)
+                        for start in range(0, n_seq, batch_size):
+                            idx = perm[start : start + batch_size]
+                            optimizer.zero_grad()
+                            outputs = lstm_model(X_tensor[idx])
+                            loss = criterion(outputs, y_tensor[idx])
+                            loss.backward()
+                            optimizer.step()
                     
                     lstm_model.eval()
                     logging.info("[MLTrainer] Entraînement LSTM terminé.")
