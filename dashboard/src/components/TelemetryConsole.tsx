@@ -44,6 +44,7 @@ interface TelemetryConsoleProps {
   signals: Record<string, SignalData>;
   ml: MlStats;
   executionMetrics?: ExecutionMetrics;
+  currency?: string;
 }
 
 type TelemetryTab = "overview" | "trades" | "signals" | "rejections" | "all";
@@ -160,9 +161,12 @@ function DirectionBadge({ direction }: { direction: "BUY" | "SELL" | "HOLD" }) {
   );
 }
 
-function formatPnl(pnl: number): string {
+function formatPnl(pnl: number, currency = "USD"): string {
   const sign = pnl > 0 ? "+" : pnl < 0 ? "-" : "";
-  return `${sign}$${Math.abs(pnl).toFixed(2)}`;
+  const unit = currency === "USD" ? "$" : ` ${currency}`;
+  return currency === "USD"
+    ? `${sign}$${Math.abs(pnl).toFixed(2)}`
+    : `${sign}${Math.abs(pnl).toFixed(2)}${unit}`;
 }
 
 const DEALS_POLL_MS = 30_000;
@@ -172,6 +176,7 @@ const TelemetryConsole = memo(function TelemetryConsole({
   signals,
   ml,
   executionMetrics,
+  currency = "USD",
 }: TelemetryConsoleProps) {
   const [activeTab, setActiveTab] = useState<TelemetryTab>("overview");
   const [levelFilter, setLevelFilter] = useState<LogLevel | "ALL">("ALL");
@@ -385,7 +390,7 @@ const TelemetryConsole = memo(function TelemetryConsole({
           <span
             className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs font-bold ${pnlClass}`}
           >
-            {formatPnl(Number(deal.pnl ?? 0))}
+            {formatPnl(Number(deal.pnl ?? 0), currency)}
           </span>
         </td>
         {!compact && (

@@ -24,9 +24,11 @@ export default function MarketOverview() {
 
     load();
     const id = setInterval(load, 15000);
+    window.addEventListener("marketshift:connection-changed", load);
     return () => {
       cancelled = true;
       clearInterval(id);
+      window.removeEventListener("marketshift:connection-changed", load);
     };
   }, []);
 
