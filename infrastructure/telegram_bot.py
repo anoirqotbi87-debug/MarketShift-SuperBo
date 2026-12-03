@@ -287,13 +287,18 @@ class TelegramBotController:
     # ── Boucle de Long Polling ────────────────────────────────────────────────
 
     def _poll_loop(self) -> None:
-        self._api_call("deleteWebhook", {"drop_pending_updates": False}, timeout=5.0)
-        self._register_commands()
-        if self.send_startup_menu:
-            text, markup = self.render_menu()
-            self._send_or_edit(
-                "🤖 <b>MarketShift SuperBot connecté</b>\n\n" + text,
-                reply_markup=markup,
+        try:
+            self._api_call("deleteWebhook", {"drop_pending_updates": False}, timeout=5.0)
+            self._register_commands()
+            if self.send_startup_menu:
+                text, markup = self.render_menu()
+                self._send_or_edit(
+                    "🤖 <b>MarketShift SuperBot connecté</b>\n\n" + text,
+                    reply_markup=markup,
+                )
+        except Exception as exc:
+            logging.warning(
+                f"[TelegramBot] Initialisation polling tolérée après erreur réseau : {self._redact_secret(exc)}"
             )
 
         backoff = 2.0
