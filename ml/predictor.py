@@ -66,13 +66,13 @@ class MLPredictor:
         self._confidence_threshold = min(0.95, max(0.58, init_val))
 
         # Palier C2 : Pool d'inférence dédié borné et disjoncteurs
-        self._pool = DedicatedInferencePool(max_workers=2, max_queue=16)
+        self._pool = DedicatedInferencePool(max_workers=4, max_queue=16)
         self._circuit_breakers: Dict[str, SymbolCircuitBreaker] = {}
         self._global_breaker = GlobalCircuitBreaker()
         self._breaker_lock = threading.RLock()
 
         logging.info(
-            f"[MLPredictor] Initialisé (seuil de confidence global: {self._confidence_threshold:.0%}, pool C2 borné max_workers=2, max_queue=16)"
+            f"[MLPredictor] Initialisé (seuil de confidence global: {self._confidence_threshold:.0%}, pool C2 borné max_workers=4, max_queue=16)"
         )
 
     def __del__(self):
