@@ -1,5 +1,6 @@
 import time
 import logging
+import threading
 from datetime import datetime
 from typing import Optional
 from core.interfaces import Signal, AccountInfo
@@ -15,6 +16,7 @@ class PreTradeValidator:
     
     def __init__(self, db_session=None):
         self.db = db_session
+        self._db_lock = threading.RLock()
         
         # --- Paramètres de Risque ---
         self.MAX_ORDERS_PER_MINUTE = 3
@@ -230,16 +232,26 @@ class PreTradeValidator:
         """Vérifie si le bot subit une série de pertes et déclenche le cooldown."""
         if not self.db:
             return
-            
+
+        local_session = None
         try:
-            # Récupérer les X derniers trades fermés
-            recent_trades = (
-                self.db.query(TradeRecord)
-                .filter(TradeRecord.magic.isnot(None), TradeRecord.magic != 0)
-                .order_by(TradeRecord.id.desc())
-                .limit(self.MAX_CONSECUTIVE_LOSSES)
-                .all()
-            )
+            with self._db_lock:
+                query_db = self.db
+                if hasattr(self.db, "get_bind"):
+                    try:
+                        from infrastructure.database import SessionLocal
+                        local_session = SessionLocal()
+                        query_db = local_session
+                    except Exception:
+                        query_db = self.db
+                # Récupérer les X derniers trades fermés
+                recent_trades = (
+                    query_db.query(TradeRecord)
+                    .filter(TradeRecord.magic.isnot(None), TradeRecord.magic != 0)
+                    .order_by(TradeRecord.id.desc())
+                    .limit(self.MAX_CONSECUTIVE_LOSSES)
+                    .all()
+                )
             if recent_trades:
                 latest_trade = recent_trades[0]
                 latest_id = getattr(latest_trade, "id", None)
@@ -284,3 +296,9 @@ class PreTradeValidator:
                     self._cooldown_until = time.time() + remaining_cooldown
         except Exception as e:
             logging.error(f"[Validator] Erreur lors de la vérification des pertes en BDD : {e}")
+        finally:
+            if local_session is not None:
+                try:
+                    local_session.close()
+                except Exception:
+                    pass
