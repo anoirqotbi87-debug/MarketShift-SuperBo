@@ -223,7 +223,8 @@ async function requestWithTimeout<T>(
   timeoutMs = 3000,
 ): Promise<T | null> {
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const timer =
+    typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const key = getApiKey();
     const res = await fetch(`${currentApiUrl}${path}`, {
@@ -245,7 +246,7 @@ async function requestWithTimeout<T>(
   } catch {
     return null;
   } finally {
-    window.clearTimeout(timer);
+    if (timer !== null) window.clearTimeout(timer);
   }
 }
 
@@ -332,7 +333,7 @@ export async function sendControlCommand(action: "kill" | "reset_kill" | "pause"
       detail?: string;
     };
     if (!res.ok) {
-      if (res.status === 401) {
+      if (res.status === 401 || res.status === 403) {
         setAuthErrorStatus(res.status);
       }
       return { error: data.detail ?? data.error ?? `Erreur HTTP ${res.status}` };

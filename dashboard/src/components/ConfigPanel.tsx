@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Layers,
@@ -190,7 +190,8 @@ export default function ConfigPanel() {
     };
   }, []);
 
-  // Préférences news filtrées persistées localement
+  // Préférences news filtrées persistées localement (ne pas écraser avant lecture)
+  const newsPrefsLoadedRef = useRef(false);
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(NEWS_FILTER_KEY);
@@ -201,10 +202,13 @@ export default function ConfigPanel() {
       }
     } catch {
       // ignore
+    } finally {
+      newsPrefsLoadedRef.current = true;
     }
   }, []);
 
   useEffect(() => {
+    if (!newsPrefsLoadedRef.current) return;
     try {
       window.localStorage.setItem(
         NEWS_FILTER_KEY,

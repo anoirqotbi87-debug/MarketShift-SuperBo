@@ -10,8 +10,28 @@ interface ActivePositionsProps {
   currency?: string;
 }
 
-const fmtPrice = (v: number | null | undefined) =>
-  typeof v === "number" && Number.isFinite(v) ? v.toFixed(v >= 100 ? 1 : 5) : "—";
+const fmtPrice = (v: number | null | undefined, symbol = "") => {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "—";
+  const s = symbol.toUpperCase();
+  if (s.includes("JPY")) return v.toFixed(3);
+  if (
+    s.includes("XAU") ||
+    s.includes("GOLD") ||
+    s.includes("BTC") ||
+    s.includes("ETH") ||
+    s.includes("SOL") ||
+    s.includes("US30") ||
+    s.includes("US100") ||
+    s.includes("US500") ||
+    s.includes("GER40") ||
+    s.includes("SILVER") ||
+    s.includes("XAG") ||
+    s.includes("USOIL")
+  ) {
+    return v.toFixed(2);
+  }
+  return v.toFixed(v >= 100 ? 3 : 5);
+};
 
 
 export default function ActivePositions({ positions, maxPositions, currency = "USD" }: ActivePositionsProps) {
@@ -86,12 +106,12 @@ export default function ActivePositions({ positions, maxPositions, currency = "U
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono text-xs text-zinc-300">{p.lots}</td>
-                  <td className="px-3 py-2.5 text-right font-mono text-xs text-zinc-300">{fmtPrice(p.openPrice)}</td>
+                  <td className="px-3 py-2.5 text-right font-mono text-xs text-zinc-300">{fmtPrice(p.openPrice, p.symbol)}</td>
                   <td className="px-3 py-2.5 text-right font-mono text-xs text-zinc-300">
-                    {fmtPrice(p.currentPrice)}
+                    {fmtPrice(p.currentPrice, p.symbol)}
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono text-xs text-cyan-300">
-                    {p.stopLoss > 0 ? fmtPrice(p.stopLoss) : "—"}
+                    {p.stopLoss > 0 ? fmtPrice(p.stopLoss, p.symbol) : "—"}
                   </td>
                   <td className={`px-3 py-2.5 text-right font-mono text-xs font-semibold ${pnlColor}`}>
                     {formatNativeCurrency(p.pnl, currency, { signed: true, maximumFractionDigits: 2 })}
