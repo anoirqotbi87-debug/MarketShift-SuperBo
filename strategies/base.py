@@ -112,9 +112,9 @@ class StrategyBase(IStrategy):
             sl_pips = max(30.0, min(sl_pips, 1500.0))
             tp_pips = max(60.0, min(tp_pips, 3000.0))
         elif 'SOL' in s or pip_size == 0.01:
-            # Pour Solana (pip_size = 0.01$), 30 pips = 0.30$, 500 pips = 5.0$
-            sl_pips = max(30.0, min(sl_pips, 600.0))
-            tp_pips = max(60.0, min(tp_pips, 1200.0))
+            # Pour JPY / Solana (pip_size = 0.01) : 35 pips min contre le bruit M5
+            sl_pips = max(35.0, min(sl_pips, 600.0))
+            tp_pips = max(65.0, min(tp_pips, 1200.0))
         elif pip_size == 0.1: # XAUUSD / GOLD -> pips = 0.1$ (25.0 pips = $2.50)
             sl_pips = max(25.0, min(sl_pips, 1000.0))
             tp_pips = max(45.0, min(tp_pips, 2000.0))
@@ -122,8 +122,8 @@ class StrategyBase(IStrategy):
             sl_pips = max(25.0, min(sl_pips, 500.0))
             tp_pips = max(40.0, min(tp_pips, 1000.0))
         else: # Forex Standard (EURUSD, GBPUSD, AUDUSD...)
-            sl_pips = max(15.0, min(sl_pips, 200.0))
-            tp_pips = max(25.0, min(tp_pips, 400.0))
+            sl_pips = max(22.0, min(sl_pips, 200.0))
+            tp_pips = max(38.0, min(tp_pips, 400.0))
 
         return sl_pips, tp_pips, atr
 
