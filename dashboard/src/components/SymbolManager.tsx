@@ -173,7 +173,7 @@ export default function SymbolManager({ snapshot }: SymbolManagerProps) {
 
   // Synchronisation conditionnelle (évite re-render inutile si le tableau distant est identique)
   useEffect(() => {
-    if (snapshot.activeSymbols && snapshot.activeSymbols.length > 0) {
+    if (Array.isArray(snapshot.activeSymbols)) {
       setLocalActive((prev) => {
         if (
           prev.length === snapshot.activeSymbols!.length &&
@@ -244,6 +244,7 @@ export default function SymbolManager({ snapshot }: SymbolManagerProps) {
       newActiveList = localActive.filter((s) => !targetSet.has(s));
     }
 
+    const previousActive = localActive;
     startTransition(() => {
       setLocalActive(newActiveList);
     });
@@ -258,9 +259,11 @@ export default function SymbolManager({ snapshot }: SymbolManagerProps) {
             : `⏸️ ${targetSymbols.length} symboles désactivés et synchronisés (.env)`
         );
       } else {
-        showToast("Paramètres sauvegardés avec succès");
+        setLocalActive(previousActive);
+        showToast("Backend injoignable — aucune modification appliquée", "error");
       }
     } catch {
+      setLocalActive(previousActive);
       showToast("Erreur lors de la mise à jour groupée", "error");
     } finally {
       setBatchBusy(false);

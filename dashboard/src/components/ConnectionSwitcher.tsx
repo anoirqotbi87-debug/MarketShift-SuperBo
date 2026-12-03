@@ -12,7 +12,7 @@ interface ConnectionSwitcherProps {
 }
 
 const ConnectionSwitcher = memo(function ConnectionSwitcher({ connected, onReconnect }: ConnectionSwitcherProps) {
-  const [profile, setProfile] = useState<ConnectionProfile>(() => getConnection());
+  const [profile, setProfile] = useState<ConnectionProfile>(DEFAULT_PROFILES[0]);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [tunnelUrl, setTunnelUrl] = useState("");

@@ -81,7 +81,9 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
 
     load();
     loadLatency();
-    const id = setInterval(loadLatency, 2000);
+    const id = setInterval(() => {
+      if (!document.hidden) loadLatency();
+    }, 2000);
     const statusId = setInterval(() => {
       if (!document.hidden) load();
     }, 6000);
@@ -92,10 +94,11 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
     };
   }, [loadLatency]);
 
-  const runPredict = async (sym = symbol) => {
+  const runPredict = async (sym = symbol, isCancelled?: () => boolean) => {
     setPredicting(true);
     setPredictError(null);
     const p = await fetchPredict(sym);
+    if (isCancelled?.()) return;
     if (p) {
       setPrediction({ ...p, confidence: Math.min(1, p.confidence) });
     } else {
@@ -106,7 +109,11 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
   };
 
   useEffect(() => {
-    runPredict();
+    let cancelled = false;
+    runPredict(symbol, () => cancelled);
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
 
@@ -292,9 +299,9 @@ export default function MlEngineView({ wsMl }: { wsMl?: MlStats | MlStatus }) {
           </div>
           {latency && (
             <div className="mt-2 flex gap-3 font-mono text-[10px] text-zinc-500">
-              <span>Prep {latency.preprocessMs}ms</span>
+              {typeof latency.preprocessMs === "number" && <span>Prep {latency.preprocessMs}ms</span>}
               <span>ONNX {latency.onnxInferenceMs}ms</span>
-              <span>Post {latency.postprocessMs}ms</span>
+              {typeof latency.postprocessMs === "number" && <span>Post {latency.postprocessMs}ms</span>}
             </div>
           )}
         </div>

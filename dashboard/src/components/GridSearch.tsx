@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { applyOptimalSettings, fetchOptimizeStatus, startOptimize } from "@/lib/api";
 import { simulateGridSearch } from "@/lib/engine";
+import { formatNativeCurrency } from "@/lib/format";
 import type { GridResultRow, ObjectiveFunction } from "@/types/trading";
 
 const SYMBOLS = [
@@ -127,7 +128,7 @@ const num = (label: string, v: number, onChange: (n: number) => void, step: numb
   </label>
 );
 
-export default function GridSearch() {
+export default function GridSearch({ currency = "USD" }: { currency?: string }) {
   const [config, setConfig] = useState<GridConfig>(DEFAULT_CONFIG);
   const [results, setResults] = useState<GridResultRow[]>([]);
   const [running, setRunning] = useState(false);
@@ -557,7 +558,7 @@ export default function GridSearch() {
                       <div>
                         <span className="text-[10px] text-zinc-500 uppercase block">P&amp;L Net</span>
                         <span className={`font-bold ${bestRow.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                          {bestRow.netProfit >= 0 ? "+" : ""}{bestRow.netProfit.toLocaleString("fr-FR")} $
+                          {formatNativeCurrency(bestRow.netProfit, currency, { signed: true, maximumFractionDigits: 2 })}
                         </span>
                       </div>
                     </div>
@@ -644,8 +645,7 @@ export default function GridSearch() {
                         </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap">
                           <span className={r.netProfit >= 0 ? "text-emerald-400 font-semibold" : "text-rose-400 font-semibold"}>
-                            {r.netProfit >= 0 ? "+" : ""}
-                            {r.netProfit.toLocaleString("fr-FR")} $
+                            {formatNativeCurrency(r.netProfit, currency, { signed: true, maximumFractionDigits: 2 })}
                           </span>
                         </td>
                         <td className="px-3 py-2 text-right text-zinc-400">{r.trades}</td>
@@ -714,7 +714,7 @@ export default function GridSearch() {
                         <div className="mt-1 flex items-center justify-between text-[10px] border-t border-zinc-800/50 pt-1">
                           <span className="text-cyan-300">Sh: {r.sharpe.toFixed(2)}</span>
                           <span className={r.netProfit >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                            {r.netProfit >= 0 ? "+" : ""}{Math.round(r.netProfit)}$
+                            {formatNativeCurrency(r.netProfit, currency, { signed: true, maximumFractionDigits: 0 })}
                           </span>
                         </div>
                       </div>

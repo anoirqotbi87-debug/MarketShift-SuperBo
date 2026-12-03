@@ -318,9 +318,9 @@ export default function DashboardPage() {
 
             {view === "symbols" && <SymbolManager snapshot={snapshot} />}
 
-            {view === "grid" && <GridSearch />}
+            {view === "grid" && <GridSearch currency={snapshot.account?.currency || "USD"} />}
 
-            {view === "backtest" && <BacktestStudio />}
+            {view === "backtest" && <BacktestStudio currency={snapshot.account?.currency || "USD"} />}
 
             {view === "config" && (
               <>

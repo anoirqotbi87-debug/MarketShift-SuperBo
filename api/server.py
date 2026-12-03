@@ -361,11 +361,17 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
             snapshot = _minimal_ws_snapshot()
         await websocket.send_json(snapshot)
 
-        # Maintenir la connexion active (keep-alive)
+        # Maintenir la connexion active (keep-alive + ping/pong RTT)
         while True:
             try:
-                # Attendre un message du client (ping) avec timeout court
-                await asyncio.wait_for(websocket.receive_text(), timeout=30)
+                raw_msg = await asyncio.wait_for(websocket.receive_text(), timeout=30)
+                if raw_msg and "ping" in raw_msg:
+                    try:
+                        parsed = json.loads(raw_msg)
+                        if isinstance(parsed, dict) and parsed.get("type") == "ping":
+                            await websocket.send_json({"type": "pong"})
+                    except Exception:
+                        pass
             except asyncio.TimeoutError:
                 # Envoyer un ping pour garder la connexion vivante
                 await websocket.send_json({"type": "ping"})

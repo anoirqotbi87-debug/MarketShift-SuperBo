@@ -162,9 +162,10 @@ function DirectionBadge({ direction }: { direction: "BUY" | "SELL" | "HOLD" }) {
 }
 
 function formatPnl(pnl: number, currency = "USD"): string {
+  const ccy = currency.trim().toUpperCase() || "USD";
   const sign = pnl > 0 ? "+" : pnl < 0 ? "-" : "";
-  const unit = currency === "USD" ? "$" : ` ${currency}`;
-  return currency === "USD"
+  const unit = ccy === "USD" ? "$" : ` ${ccy}`;
+  return ccy === "USD"
     ? `${sign}$${Math.abs(pnl).toFixed(2)}`
     : `${sign}${Math.abs(pnl).toFixed(2)}${unit}`;
 }

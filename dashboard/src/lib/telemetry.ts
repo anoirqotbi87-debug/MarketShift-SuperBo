@@ -135,9 +135,10 @@ export function classifyLog(log: EngineLog, index: number): ClassifiedLog {
     }
   }
 
+  const rawTime = log.time ?? (log as { timestamp?: string }).timestamp ?? "--:--:--";
   return {
-    id: `${log.time}-${index}`,
-    time: formatLogTime(log.time),
+    id: `${rawTime}-${index}`,
+    time: formatLogTime(rawTime),
     level,
     category,
     tradeAction,

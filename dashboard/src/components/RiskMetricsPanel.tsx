@@ -85,6 +85,11 @@ const REJECTION_DESCRIPTIONS: Record<
     description: "Le spread actuel dépasse 66% de la distance du Stop Loss (SL < Spread * 1.5). Ratio risque/bruit intenable.",
     severity: "warning",
   },
+  EXCESSIVE_SPREAD_TO_ATR: {
+    label: "Coût Spread / ATR Excessif",
+    description: "Le spread actuel représente une part trop élevée de la volatilité M5 (Spread / ATR > seuil max).",
+    severity: "warning",
+  },
   VALIDATOR_TIMEOUT: {
     label: "Dépassement Délai Validation (10s)",
     description: "Le validateur de risque a mis plus de 10s à répondre. Ordre annulé par sécurité.",

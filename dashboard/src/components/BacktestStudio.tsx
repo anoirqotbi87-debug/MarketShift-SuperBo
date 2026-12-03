@@ -13,6 +13,7 @@ import {
 import { Download, FileUp, Loader2, Play, TrendingUp, X } from "lucide-react";
 import { downloadHistoryCsv, runBacktest } from "@/lib/api";
 import { simulateEquityCurve } from "@/lib/engine";
+import { formatNativeCurrency } from "@/lib/format";
 import type { BacktestReport, MonteCarloReport } from "@/types/trading";
 
 function buildClientMonteCarlo(initialCapital: number, netProfit: number, totalTrades: number): MonteCarloReport {
@@ -70,24 +71,25 @@ interface SimulatedRow {
   label: string;
 }
 
-const fmtUsd = (v: number) =>
-  `${v < 0 ? "-" : ""}$${Math.abs(v).toLocaleString("fr-FR", { maximumFractionDigits: 0 })}`;
+const fmtAmount = (v: number, currency = "USD") =>
+  formatNativeCurrency(v, currency, { maximumFractionDigits: 0 });
 
-function CustomTooltip({ active, payload, label }: any) {
+function CustomTooltip({ active, payload, label, currency = "USD" }: any) {
   if (!active || !payload || payload.length === 0) return null;
   const row = payload[0].payload;
   return (
     <div className="rounded-lg border border-zinc-800 bg-zinc-950/95 px-3 py-2 font-mono text-[11px] shadow-xl">
       <p className="text-zinc-400">{label}</p>
-      <p className="mt-1 text-cyan-300">Stratégie : {fmtUsd(row.equity)}</p>
+      <p className="mt-1 text-cyan-300">Stratégie : {fmtAmount(row.equity, currency)}</p>
       {typeof row.buyHold === "number" && (
-        <p className="text-violet-300">Buy &amp; Hold : {fmtUsd(row.buyHold)}</p>
+        <p className="text-violet-300">Buy &amp; Hold : {fmtAmount(row.buyHold, currency)}</p>
       )}
     </div>
   );
 }
 
-export default function BacktestStudio() {
+export default function BacktestStudio({ currency = "USD" }: { currency?: string }) {
+  const fmtUsd = (v: number) => fmtAmount(v, currency);
   const [symbol, setSymbol] = useState("EURUSD");
   const [period, setPeriod] = useState<Period>("1 mois");
   const [timeframe, setTimeframe] = useState<BacktestTimeframe>("M15");
