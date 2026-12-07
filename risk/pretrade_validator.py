@@ -239,9 +239,11 @@ class PreTradeValidator:
                 query_db = self.db
                 if hasattr(self.db, "get_bind"):
                     try:
-                        from infrastructure.database import SessionLocal
-                        local_session = SessionLocal()
-                        query_db = local_session
+                        bind = self.db.get_bind()
+                        if bind is not None:
+                            from sqlalchemy.orm import sessionmaker
+                            local_session = sessionmaker(bind=bind)()
+                            query_db = local_session
                     except Exception:
                         query_db = self.db
                 # Récupérer les X derniers trades fermés
