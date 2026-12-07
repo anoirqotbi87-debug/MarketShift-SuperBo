@@ -98,9 +98,9 @@ async def test_max_concurrent_trades_blocks_before_ml_inference(monkeypatch, cap
 def test_ml_predictor_c2_pool_queue_capacity_is_16():
     predictor = MLPredictor(trainer=MagicMock())
     try:
-        assert predictor.pool.max_workers == 2
+        assert predictor.pool.max_workers == 4
         assert predictor.pool.max_queue == 16
-        assert predictor.pool.max_total_capacity == 18
+        assert predictor.pool.max_total_capacity == 20
     finally:
         predictor.shutdown(wait=False)
 

@@ -1748,15 +1748,25 @@ class Engine:
                 # Proxy de secours si l'ATR réel n'est pas dispo
                 atr_value = 20.0 * pip_size * multiplier
 
-            # --- Scale-Out 50% à +1.0 ATR (1R) + Breakeven frais couverts ---
+            # --- Scale-Out 50% à +1R réel (max(1 ATR, risque initial)) + Breakeven frais couverts ---
             # Si le lot est au minimum broker (scale-out impossible), on sécurise au moins le Breakeven à +1R.
             if not hasattr(self, "_partial_tp_tickets"):
                 self._partial_tp_tickets: set = set()
             if not hasattr(self, "_partial_tp_attempts"):
                 self._partial_tp_attempts: dict = {}
+            if not hasattr(self, "_initial_risk_dist"):
+                self._initial_risk_dist: dict = {}
+            if not hasattr(self, "_be_attempts"):
+                self._be_attempts: dict = {}
+            if p.ticket not in self._initial_risk_dist and p.sl > 0:
+                if p.type.name == "BUY" and p.sl < p.open_price:
+                    self._initial_risk_dist[p.ticket] = p.open_price - p.sl
+                elif p.type.name == "SELL" and p.sl > p.open_price:
+                    self._initial_risk_dist[p.ticket] = p.sl - p.open_price
+            trigger_dist = max(atr_value, self._initial_risk_dist.get(p.ticket, 0.0))
             profit_dist = (p.current_price - p.open_price) if p.type.name == "BUY" else (p.open_price - p.current_price)
             pos_vol = float(getattr(p, "volume", 0.0) or 0.0)
-            if p.ticket not in self._partial_tp_tickets and profit_dist >= atr_value and pos_vol > 0:
+            if p.ticket not in self._partial_tp_tickets and profit_dist >= trigger_dist and pos_vol > 0:
                 be_sl = p.open_price + (0.1 * atr_value) if p.type.name == "BUY" else p.open_price - (0.1 * atr_value)
                 half_vol = round(pos_vol / 2.0, 2)
                 can_split = pos_vol >= 0.02 and half_vol >= 0.01 and (pos_vol - half_vol) >= 0.01
@@ -1767,27 +1777,50 @@ class Engine:
                         and not self.kill_switch.is_triggered
                         and not getattr(self, "_broker_transitioning", False)
                     ):
+                        needs_be = (p.type.name == "BUY" and be_sl > p.sl) or (
+                            p.type.name == "SELL" and (p.sl <= 0 or be_sl < p.sl)
+                        )
                         if can_split and self.connector.partial_close_position(p.ticket, half_vol):
                             self._partial_tp_tickets.add(p.ticket)
-                            if (p.type.name == "BUY" and be_sl > p.sl) or (p.type.name == "SELL" and (p.sl <= 0 or be_sl < p.sl)):
-                                self.connector.modify_position(p.ticket, p.symbol, be_sl)
-                                p.sl = be_sl
-                            logging.info(
-                                f"[Engine] 💰 Scale-Out 50% ({half_vol} lots) exécuté à +1R sur {p.symbol} "
-                                f"(Ticket {p.ticket}) + Breakeven {be_sl:.5f}"
-                            )
+                            be_ok = True
+                            if needs_be:
+                                be_ok = bool(self.connector.modify_position(p.ticket, p.symbol, be_sl))
+                                if be_ok:
+                                    p.sl = be_sl
+                            if be_ok:
+                                logging.info(
+                                    f"[Engine] 💰 Scale-Out 50% ({half_vol} lots) exécuté à +1R sur {p.symbol} "
+                                    f"(Ticket {p.ticket}) + Breakeven {be_sl:.5f}"
+                                )
+                            else:
+                                logging.warning(
+                                    f"[Engine] ⚠️ Scale-Out 50% ({half_vol} lots) exécuté sur {p.symbol} "
+                                    f"(Ticket {p.ticket}), mais déplacement SL Breakeven {be_sl:.5f} refusé par le broker."
+                                )
                         else:
                             attempts = 2 if not can_split else (self._partial_tp_attempts.get(p.ticket, 0) + 1)
                             self._partial_tp_attempts[p.ticket] = attempts
                             if attempts >= 2:
-                                self._partial_tp_tickets.add(p.ticket)
-                                if (p.type.name == "BUY" and be_sl > p.sl) or (p.type.name == "SELL" and (p.sl <= 0 or be_sl < p.sl)):
-                                    self.connector.modify_position(p.ticket, p.symbol, be_sl)
-                                    p.sl = be_sl
-                                logging.info(
-                                    f"[Engine] 🛡️ Breakeven anticipé ({be_sl:.5f}) activé à +1R sur {p.symbol} "
-                                    f"(Ticket {p.ticket}, volume_min sans scale-out)."
-                                )
+                                be_ok = True
+                                if needs_be:
+                                    be_ok = bool(self.connector.modify_position(p.ticket, p.symbol, be_sl))
+                                    if be_ok:
+                                        p.sl = be_sl
+                                if be_ok:
+                                    self._partial_tp_tickets.add(p.ticket)
+                                    logging.info(
+                                        f"[Engine] 🛡️ Breakeven anticipé ({be_sl:.5f}) activé à +1R sur {p.symbol} "
+                                        f"(Ticket {p.ticket}, volume_min sans scale-out)."
+                                    )
+                                else:
+                                    be_tries = self._be_attempts.get(p.ticket, 0) + 1
+                                    self._be_attempts[p.ticket] = be_tries
+                                    if be_tries >= 3:
+                                        self._partial_tp_tickets.add(p.ticket)
+                                    logging.warning(
+                                        f"[Engine] ⚠️ Déplacement SL Breakeven {be_sl:.5f} refusé sur {p.symbol} "
+                                        f"(Ticket {p.ticket}, tentative {be_tries}/3)."
+                                    )
 
             new_sl = self.dynamic_ts.calculate_new_stop(
                 current_price=p.current_price,
