@@ -14,6 +14,20 @@ logging.basicConfig(
 )
 
 
+def _lower_process_priority() -> None:
+    """Abaisse la priorité OS du worker ML pour laisser l'inférence live préempter."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            ctypes.windll.kernel32.SetPriorityClass(handle, BELOW_NORMAL_PRIORITY_CLASS)
+        elif hasattr(os, "nice"):
+            os.nice(10)
+    except Exception:
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser(description="MarketShift ML Phantom Worker")
     parser.add_argument("--symbols", type=str, required=True, help="Liste de symboles séparés par des virgules")
@@ -24,7 +38,15 @@ def main():
         logging.error("[ML-Worker-Process] Aucun symbole fourni.")
         sys.exit(1)
 
-    logging.info(f"[ML-Worker-Process] Démarrage de l'entraînement isolé pour: {symbols}")
+    _lower_process_priority()
+    default_threads = str(max(1, min(4, (os.cpu_count() or 2) // 2)))
+    os.environ.setdefault("OMP_NUM_THREADS", default_threads)
+    os.environ.setdefault("MKL_NUM_THREADS", default_threads)
+
+    logging.info(
+        f"[ML-Worker-Process] Démarrage de l'entraînement isolé pour: {symbols} "
+        f"(threads_cap={default_threads})"
+    )
 
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if project_root not in sys.path:

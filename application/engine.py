@@ -1768,8 +1768,21 @@ class Engine:
             pos_vol = float(getattr(p, "volume", 0.0) or 0.0)
             if p.ticket not in self._partial_tp_tickets and profit_dist >= trigger_dist and pos_vol > 0:
                 be_sl = p.open_price + (0.1 * atr_value) if p.type.name == "BUY" else p.open_price - (0.1 * atr_value)
+                vol_min = 0.01
+                if hasattr(self.connector, "get_symbol_info"):
+                    try:
+                        sym_info = self.connector.get_symbol_info(p.symbol)
+                        raw_min = getattr(sym_info, "volume_min", None)
+                        if isinstance(raw_min, (int, float)) and not isinstance(raw_min, bool) and raw_min > 0:
+                            vol_min = float(raw_min)
+                    except Exception:
+                        vol_min = 0.01
                 half_vol = round(pos_vol / 2.0, 2)
-                can_split = pos_vol >= 0.02 and half_vol >= 0.01 and (pos_vol - half_vol) >= 0.01
+                can_split = (
+                    pos_vol >= (2.0 * vol_min) - 1e-9
+                    and half_vol >= vol_min - 1e-9
+                    and (pos_vol - half_vol) >= vol_min - 1e-9
+                )
                 with self._order_dispatch_lock:
                     if (
                         getattr(self, "is_ready", False)
