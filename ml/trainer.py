@@ -32,6 +32,12 @@ import numpy as np
 MODEL_DIR = os.path.join(os.path.dirname(__file__), "..", "models")
 os.makedirs(MODEL_DIR, exist_ok=True)
 
+def resolve_training_n_jobs(cpu_count: Optional[int] = None) -> int:
+    """Borne le parallélisme d'entraînement pour éviter d'affamer l'inférence live."""
+    cores = int(cpu_count if cpu_count is not None else (os.cpu_count() or 2))
+    return max(1, min(4, cores // 2))
+
+
 def _run_isolated_training(symbols: list, connector=None) -> dict:
     """
     Exécuté dans un processus isolé ou appelé directement avec un connecteur injecté.
@@ -600,7 +606,7 @@ class MLTrainer:
                             eval_metric='logloss',
                             random_state=42,
                             scale_pos_weight=scale_pos_weight,
-                            n_jobs=-1,
+                            n_jobs=resolve_training_n_jobs(),
                         )
                         clf.fit(X_train_s[tr_idx], y_train[tr_idx])
                         preds = clf.predict(X_train_s[val_idx])
@@ -618,7 +624,7 @@ class MLTrainer:
                     eval_metric='logloss',
                     random_state=42,
                     scale_pos_weight=scale_pos_weight,
-                    n_jobs=-1,
+                    n_jobs=resolve_training_n_jobs(),
                 )
                 best_xgb.fit(X_train_s, y_train)
                 logging.info(
@@ -637,7 +643,7 @@ class MLTrainer:
                     random_state=42,
                     scale_pos_weight=scale_pos_weight
                 )
-                grid_search = GridSearchCV(estimator=xgb, param_grid=param_grid, cv=tscv, scoring='balanced_accuracy', n_jobs=-1)
+                grid_search = GridSearchCV(estimator=xgb, param_grid=param_grid, cv=tscv, scoring='balanced_accuracy', n_jobs=resolve_training_n_jobs())
                 grid_search.fit(X_train_s, y_train)
                 best_xgb = grid_search.best_estimator_
                 logging.info(f"[MLTrainer] Meilleurs paramètres XGBoost: {grid_search.best_params_}")
@@ -646,6 +652,10 @@ class MLTrainer:
             lstm_model = None
             if TORCH_AVAILABLE and torch is not None and LSTMPredictor is not None and create_sequences is not None:
                 try:
+                    try:
+                        torch.set_num_threads(resolve_training_n_jobs())
+                    except Exception:
+                        pass
                     logging.info("[MLTrainer] Début de l'entraînement LSTM...")
                     seq_length = 10
                     X_seq, y_seq = create_sequences(X_train_s, y_train, seq_length)
