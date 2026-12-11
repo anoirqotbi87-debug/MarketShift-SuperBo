@@ -48,36 +48,47 @@ export function sanitizeEndpointUrl(raw: string | undefined, fallback: string): 
 }
 
 const ENV_API_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_API_URL, "http://127.0.0.1:8000");
-const ENV_WS_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_WS_URL, "ws://127.0.0.1:8000/ws");
+const ENV_WS_URL = sanitizeEndpointUrl(process.env.NEXT_PUBLIC_WS_URL, `${ENV_API_URL.replace(/^http/, "ws")}/ws`);
 const STORAGE_KEY = "marketshift.connection";
-const API_KEY_STORAGE_KEY = "marketshift.apikey";
-export const DEFAULT_API_KEY = "";
+type OperatorSession = { token: string; role: "viewer" | "operator"; expires_in: number };
+let operatorSession: OperatorSession | null = null;
 
-export function getApiKey(): string {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage.getItem(API_KEY_STORAGE_KEY);
-      if (stored !== null && stored.trim() !== "") {
-        return stored.trim();
-      }
-    } catch {
-      // ignore
-    }
-  }
-  return process.env.NEXT_PUBLIC_API_KEY || DEFAULT_API_KEY;
+export function getOperatorToken(): string {
+  return operatorSession?.token ?? "";
 }
 
-export function setApiKey(key: string): void {
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(API_KEY_STORAGE_KEY, key.trim());
-    } catch {
-      // ignore
-    }
+export async function signInOperator(username: string, password: string): Promise<OperatorSession["role"]> {
+  const endpoint = new URL(currentApiUrl);
+  const isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname);
+  if (endpoint.protocol !== "https:" && !(isLoopback && endpoint.protocol === "http:")) {
+    throw new Error("La connexion opérateur exige HTTPS hors de la boucle locale.");
   }
+  const response = await fetch(`${currentApiUrl}/operator/session`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+  });
+  if (response.status === 429) throw new Error("Trop de tentatives. Réessayez dans une minute.");
+  if (response.status === 503) throw new Error("Connexion opérateur indisponible sur ce serveur.");
+  if (!response.ok) throw new Error("Identifiant ou mot de passe invalide.");
+  operatorSession = (await response.json()) as OperatorSession;
+  return operatorSession.role;
 }
 
-const API_KEY = process.env.NEXT_PUBLIC_API_KEY || "";
+export async function signOutOperator(): Promise<void> {
+  const token = getOperatorToken();
+  operatorSession = null;
+  if (!token) return;
+  const response = await fetch(`${currentApiUrl}/operator/session`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) throw new Error("La session n’a pas pu être révoquée sur le serveur.");
+}
 
 /** Profil provenant des variables d'environnement (.env) — défaut de build. */
 const ENV_PROFILE: ConnectionProfile = {
@@ -97,69 +108,38 @@ const DEFAULT_PROFILES: ConnectionProfile[] =
     ? [LOCAL_PROFILE]
     : [ENV_PROFILE, LOCAL_PROFILE];
 
-let currentApiUrl = loadApiUrl();
-
-function loadApiUrl(): string {
-  if (typeof window === "undefined") return ENV_API_URL;
-  try {
+let activeProfile = DEFAULT_PROFILES[0];
+try {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem("marketshift.apikey");
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const prof = JSON.parse(raw) as ConnectionProfile;
-      return sanitizeEndpointUrl(prof.apiUrl, ENV_API_URL);
-    }
-  } catch {
-    // ignore
+    const previous = raw ? JSON.parse(raw) as ConnectionProfile : null;
+    activeProfile = DEFAULT_PROFILES.find((profile) => profile.apiUrl === previous?.apiUrl) ?? activeProfile;
   }
-  return ENV_API_URL;
+} catch {
+  // Private browsing can disable storage; the configured profile still works.
 }
+let currentApiUrl = activeProfile.apiUrl;
 
-let currentWsUrl = ENV_WS_URL;
-
-/** Définit la connexion active (hashée en localStorage) et renvoie la {@link ConnectionProfile}. */
 export function setConnection(profile: ConnectionProfile): ConnectionProfile {
-  const cleanProfile: ConnectionProfile = {
-    ...profile,
-    apiUrl: sanitizeEndpointUrl(profile.apiUrl, "http://127.0.0.1:8000"),
-    wsUrl: sanitizeEndpointUrl(profile.wsUrl, "ws://127.0.0.1:8000/ws"),
-  };
-  currentApiUrl = cleanProfile.apiUrl;
-  currentWsUrl = cleanProfile.wsUrl;
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanProfile));
-    } catch {
-      // ignore (mode privé, etc.)
-    }
+  const allowed = DEFAULT_PROFILES.find((configured) => configured.apiUrl === profile.apiUrl);
+  if (!allowed || allowed.apiUrl === currentApiUrl) return activeProfile;
+  activeProfile = allowed;
+  currentApiUrl = allowed.apiUrl;
+  operatorSession = null;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(allowed));
+  } catch {
+    // Only the non-secret connection preference is persisted.
   }
-  return profile;
+  return activeProfile;
 }
 
-/** Récupère la connexion active (depuis localStorage si dispo). */
 export function getConnection(): ConnectionProfile {
-  if (typeof window !== "undefined") {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as ConnectionProfile;
-        return {
-          ...parsed,
-          apiUrl: sanitizeEndpointUrl(parsed.apiUrl, ENV_API_URL),
-          wsUrl: sanitizeEndpointUrl(parsed.wsUrl, ENV_WS_URL),
-        };
-      }
-    } catch {
-      // ignore
-    }
-  }
-  const api = currentApiUrl ?? ENV_API_URL;
-  return {
-    label: api.includes("localhost") ? "Local (localhost:8000)" : "Public (tunnel)",
-    apiUrl: api,
-    wsUrl: currentWsUrl,
-  };
+  return activeProfile;
 }
 
-export { DEFAULT_PROFILES, ENV_API_URL, ENV_WS_URL, API_KEY };
+export { DEFAULT_PROFILES };
 
 type AuthErrorListener = (status: number | null) => void;
 const authErrorListeners = new Set<AuthErrorListener>();
@@ -189,13 +169,13 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = 8000): P
   const timer =
     typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const res = await fetch(`${currentApiUrl}${path}`, {
       ...init,
       signal: init?.signal ?? controller.signal,
       headers: {
         "Content-Type": "application/json",
-        ...(key ? { "X-API-Key": key } : {}),
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
         ...(init?.headers ?? {}),
       },
     });
@@ -226,13 +206,13 @@ async function requestWithTimeout<T>(
   const timer =
     typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const res = await fetch(`${currentApiUrl}${path}`, {
       method: "POST",
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        ...(key ? { "X-API-Key": key } : {}),
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify(body),
     });
@@ -314,13 +294,13 @@ export async function sendControlCommand(action: "kill" | "reset_kill" | "pause"
   const timer =
     typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 8000) : null;
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const res = await fetch(`${currentApiUrl}/control`, {
       method: "POST",
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        ...(key ? { "X-API-Key": key } : {}),
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify({
         action,
@@ -381,10 +361,10 @@ export async function startOptimize(params: {
   if (params.file) form.append("file", params.file);
 
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const res = await fetch(`${currentApiUrl}/optimize`, {
       method: "POST",
-      headers: key ? { "X-API-Key": key } : {},
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
       body: form,
     });
     if (res.status === 401 || res.status === 403) {
@@ -409,13 +389,13 @@ export async function applyOptimalSettings(
   const controller = new AbortController();
   const timer = typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 10000) : null;
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const res = await fetch(`${currentApiUrl}/apply-optimal-settings`, {
       method: "POST",
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        ...(key ? { "X-API-Key": key } : {}),
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
       body: JSON.stringify(payload),
     });
@@ -458,10 +438,10 @@ export async function runBacktest(params: {
   if (params.file) form.append("file", params.file);
 
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const res = await fetch(`${currentApiUrl}/backtest`, {
       method: "POST",
-      headers: key ? { "X-API-Key": key } : {},
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
       body: form,
       signal: AbortSignal.timeout(60000),
     });
@@ -545,12 +525,12 @@ export async function fetchHistory(symbol = "EURUSD", timeframe = "M15", bars = 
 
 export async function retrainMlModel(): Promise<{ status?: string; error?: string } | null> {
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const res = await fetch(`${currentApiUrl}/ml/retrain`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(key ? { "X-API-Key": key } : {}),
+        ...(key ? { Authorization: `Bearer ${key}` } : {}),
       },
     });
     if (res.status === 401 || res.status === 403) {
@@ -586,12 +566,12 @@ export async function downloadHistoryCsv(params: {
   const timer =
     typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 30000) : null;
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const url = exportHistoryUrl(params.symbol, timeframe, numBars);
     const res = await fetch(url, {
       method: "GET",
       signal: controller.signal,
-      headers: key ? { "X-API-Key": key } : {},
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
     });
     if (res.status === 401 || res.status === 403) {
       setAuthErrorStatus(res.status);
@@ -675,7 +655,7 @@ export async function switchActiveBroker(accountId: number): Promise<BrokerSwitc
   const timer =
     typeof window !== "undefined" ? window.setTimeout(() => controller.abort(), 90000) : null;
   try {
-    const key = getApiKey();
+    const key = getOperatorToken();
     const maxAttempts = 3;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const res = await fetch(`${currentApiUrl}/brokers/switch-active`, {
@@ -683,7 +663,7 @@ export async function switchActiveBroker(accountId: number): Promise<BrokerSwitc
         signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
-          ...(key ? { "X-API-Key": key } : {}),
+          ...(key ? { Authorization: `Bearer ${key}` } : {}),
         },
         body: JSON.stringify({ account_id: accountId }),
       });

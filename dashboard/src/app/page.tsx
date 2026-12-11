@@ -209,9 +209,7 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="h-4 w-4 shrink-0 text-amber-400" />
                   <span>
-                    Accès API refusé (HTTP {authErrorStatus}) — renseigne ta clé{" "}
-                    <code className="rounded bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px]">X-API-Key</code> dans le
-                    sélecteur de connexion en haut à droite pour afficher les KPI et réglages.
+                    Accès API refusé (HTTP {authErrorStatus}) — ouvrez le menu de connexion en haut à droite pour vous identifier. Certaines actions exigent le rôle opérateur.
                   </span>
                 </div>
                 <button

@@ -1,10 +1,8 @@
 "use client";
 
-import { memo, startTransition, useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { memo, useEffect, useRef, useState, type FormEvent } from "react";
 import { Globe, Wifi, WifiOff } from "lucide-react";
-import { DEFAULT_PROFILES, getConnection, setConnection, getApiKey, setApiKey, notifyAuthError } from "@/lib/api";
-import type { ConnectionProfile } from "@/types/trading";
+import { DEFAULT_PROFILES, getConnection, notifyAuthError, setConnection, signInOperator, signOutOperator } from "@/lib/api";
 
 interface ConnectionSwitcherProps {
   connected: boolean;
@@ -12,202 +10,53 @@ interface ConnectionSwitcherProps {
 }
 
 const ConnectionSwitcher = memo(function ConnectionSwitcher({ connected, onReconnect }: ConnectionSwitcherProps) {
-  const [profile, setProfile] = useState<ConnectionProfile>(DEFAULT_PROFILES[0]);
-  const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
-  const [tunnelUrl, setTunnelUrl] = useState("");
-  const [apiKeyInput, setApiKeyInput] = useState("");
-  const [msg, setMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [profile, setProfile] = useState(DEFAULT_PROFILES[0]);
+  const [role, setRole] = useState<"viewer" | "operator" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
 
-  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => setProfile(getConnection()), []);
 
-  useEffect(() => {
-    setMounted(true);
-    const conn = getConnection();
-    setProfile(conn);
-    if (conn.label === "Tunnel personnalisé") {
-      setTunnelUrl(conn.apiUrl);
-    }
-    setApiKeyInput(getApiKey());
-    return () => {
-      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
-
-  // Diffère la notification globale et la reconnexion après le paint navigateur
-  // pour éviter de bloquer le thread UI (INP < 50ms sur PC et mobile).
-  const scheduleConnectionRefresh = useCallback(() => {
-    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = setTimeout(() => {
-      startTransition(() => {
-        notifyAuthError(null);
-      });
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event("marketshift:connection-changed"));
-      }
+  async function connect(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    setBusy(true);
+    setMessage("");
+    try {
+      setRole(await signInOperator(String(values.get("username")), String(values.get("password"))));
+      notifyAuthError(null);
+      window.dispatchEvent(new Event("marketshift:connection-changed"));
       onReconnect();
-    }, 50);
-  }, [onReconnect]);
+    } catch (error) {
+      setMessage(error instanceof Error && !(error instanceof TypeError) ? error.message : "Serveur injoignable. Vérifiez la connexion API.");
+    } finally {
+      form.reset();
+      setBusy(false);
+    }
+  }
 
-  const applyProfile = useCallback(
-    (p: ConnectionProfile) => {
-      setConnection(p);
-      setProfile(p);
-      setMsg({ text: `Connexion basculée vers ${p.apiUrl}` });
-      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
-      msgTimerRef.current = setTimeout(() => {
-        setMsg(null);
-        setOpen(false);
-      }, 900);
-      scheduleConnectionRefresh();
-    },
-    [scheduleConnectionRefresh],
-  );
-
-  const popover =
-    open && mounted
-      ? createPortal(
-          <>
-            <div className="fixed inset-0 z-[90] bg-black/60 sm:bg-transparent" onClick={() => setOpen(false)} />
-            <div className="fixed inset-x-3 top-16 z-[100] max-h-[82vh] overflow-y-auto rounded-xl border border-zinc-800 bg-zinc-950 p-4 shadow-2xl sm:fixed sm:inset-x-auto sm:right-4 sm:top-14 sm:max-h-[85vh] sm:w-80">
-              <div className="mb-1 flex items-center justify-between">
-                <p className="text-xs font-semibold uppercase tracking-widest text-zinc-400">
-                  Connexion hybride
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  className="rounded px-1.5 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-                  aria-label="Fermer"
-                >
-                  ✕
-                </button>
-              </div>
-              <p className="mb-2 truncate font-mono text-[10px] text-cyan-400/90" title={profile.apiUrl}>
-                Actif : {profile.apiUrl}
-              </p>
-
-              <div className="space-y-1.5">
-                {DEFAULT_PROFILES.map((p) => (
-                  <button
-                    key={p.apiUrl}
-                    type="button"
-                    onClick={() => applyProfile(p)}
-                    className={`w-full rounded-lg px-3 py-2 text-left text-xs transition ${
-                      profile.apiUrl === p.apiUrl
-                        ? "bg-cyan-500/10 text-cyan-300 ring-1 ring-cyan-800"
-                        : "text-zinc-400 hover:bg-zinc-800/60"
-                    }`}
-                  >
-                    <p className="font-medium">{p.label}</p>
-                    <p className="mt-0.5 font-mono text-[10px] text-zinc-600">{p.apiUrl}</p>
-                  </button>
-                ))}
-              </div>
-
-              <div className="mt-3 border-t border-zinc-800/70 pt-3">
-                <p className="mb-1.5 text-[10px] uppercase tracking-wider text-zinc-500">
-                  URL publique (tunnel HTTPS)
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    value={tunnelUrl}
-                    onChange={(e) => setTunnelUrl(e.target.value)}
-                    placeholder="https://xxxx.ts.net"
-                    className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:border-cyan-700 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cleaned = tunnelUrl.trim().replace(/\/$/, "");
-                      if (!/^https?:\/\//.test(cleaned)) {
-                        setMsg({ text: "URL invalide (doit commencer par http(s)).", isError: true });
-                        return;
-                      }
-                      if (cleaned.includes("vercel.app")) {
-                        setMsg({ text: "Colle l'URL du tunnel HTTPS, pas l'URL Vercel.", isError: true });
-                        return;
-                      }
-                      const trimmedKey = apiKeyInput.trim();
-                      if (trimmedKey !== getApiKey()) {
-                        setApiKey(trimmedKey);
-                      }
-                      const wsUrl = cleaned.replace(/^http/, "ws").replace(/\/+$/, "");
-                      applyProfile({
-                        label: "Tunnel personnalisé",
-                        apiUrl: cleaned,
-                        wsUrl: `${wsUrl}/ws`,
-                      });
-                    }}
-                    className="rounded-md bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
-                  >
-                    OK
-                  </button>
-                </div>
-                <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
-                  La sélection est persistée en localStorage. Le WebSocket se reconnecte automatiquement.
-                </p>
-              </div>
-
-              <div className="mt-3 border-t border-zinc-800/70 pt-3">
-                <p className="mb-1.5 text-[10px] uppercase tracking-wider text-zinc-500">
-                  Clé API Secrète (X-API-Key)
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    value={apiKeyInput}
-                    onChange={(e) => setApiKeyInput(e.target.value)}
-                    placeholder="Clé API (32+ caractères)"
-                    className="w-full rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:border-cyan-700 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const trimmed = apiKeyInput.trim();
-                      setApiKey(trimmed);
-                      setMsg({ text: "Clé API enregistrée — reconnexion en cours." });
-                      if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
-                      msgTimerRef.current = setTimeout(() => setMsg(null), 3000);
-                      scheduleConnectionRefresh();
-                    }}
-                    className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
-                  >
-                    OK
-                  </button>
-                </div>
-                <p className="mt-2 text-[10px] leading-relaxed text-zinc-600">
-                  Sauvegardée dans votre navigateur (localStorage).
-                </p>
-              </div>
-
-              {msg && (
-                <p className={`mt-2 text-center text-[11px] ${msg.isError ? "text-rose-400" : "text-emerald-400"}`}>
-                  {msg.text}
-                </p>
-              )}
-            </div>
-          </>,
-          document.body,
-        )
-      : null;
+  async function disconnect() {
+    setBusy(true);
+    const revocation = signOutOperator();
+    onReconnect();
+    try {
+      await revocation;
+      window.location.reload();
+    } catch {
+      setRole(null);
+      setMessage("Session effacée dans ce navigateur, mais révocation serveur non confirmée.");
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="relative">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => dialog.current?.showModal()}
+        aria-haspopup="dialog"
         className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
           connected
             ? "border-emerald-800 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
@@ -217,10 +66,47 @@ const ConnectionSwitcher = memo(function ConnectionSwitcher({ connected, onRecon
       >
         {connected ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
         <Globe className="h-3.5 w-3.5 opacity-60" />
-        <span className="hidden max-w-[160px] truncate sm:inline">{profile.label}</span>
+        <span className="hidden max-w-40 truncate sm:inline">{profile.label}</span>
       </button>
-
-      {popover}
+      <dialog ref={dialog} aria-labelledby="operator-title" className="fixed inset-0 m-auto w-[min(26rem,calc(100%-2rem))] rounded-xl border border-zinc-700 bg-zinc-950 p-5 text-zinc-100 shadow-2xl backdrop:bg-black/60">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id="operator-title" className="text-base font-semibold">Connexion opérateur</h2>
+          <button type="button" onClick={() => dialog.current?.close()} className="rounded px-2 py-1 text-sm text-zinc-300 hover:bg-zinc-800">Fermer</button>
+        </div>
+        {DEFAULT_PROFILES.length > 1 && (
+          <label className="mb-4 flex flex-col gap-1.5 text-sm text-zinc-300">
+            Serveur
+            <select value={profile.apiUrl} disabled={busy || role !== null} onChange={(event) => {
+              const nextProfile = DEFAULT_PROFILES.find((item) => item.apiUrl === event.target.value);
+              if (nextProfile) {
+                setConnection(nextProfile);
+                window.location.reload();
+              }
+            }} className="rounded-md border border-zinc-700 bg-zinc-900 p-2 text-zinc-100">
+              {DEFAULT_PROFILES.map((item) => <option key={item.apiUrl} value={item.apiUrl}>{item.label}</option>)}
+            </select>
+          </label>
+        )}
+        {role ? (
+          <div className="flex flex-col gap-3">
+            <p role="status" className="text-sm">Session active · {role === "viewer" ? "Lecture seule" : "Opérateur"}</p>
+            <button type="button" onClick={disconnect} disabled={busy} className="rounded-md border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800">Se déconnecter</button>
+          </div>
+        ) : (
+          <form onSubmit={connect} className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1 text-sm text-zinc-300">
+              Identifiant
+              <input name="username" autoComplete="username" required maxLength={128} className="rounded-md border border-zinc-700 bg-zinc-900 p-2 text-zinc-100" />
+            </label>
+            <label className="flex flex-col gap-1 text-sm text-zinc-300">
+              Mot de passe
+              <input name="password" type="password" autoComplete="current-password" required maxLength={256} className="rounded-md border border-zinc-700 bg-zinc-900 p-2 text-zinc-100" />
+            </label>
+            <button disabled={busy} type="submit" className="rounded-md bg-cyan-300 px-3 py-2 text-sm font-semibold text-zinc-950 hover:bg-cyan-200 disabled:opacity-60">{busy ? "Connexion…" : "Se connecter"}</button>
+          </form>
+        )}
+        {message && <p role="alert" className="mt-3 text-sm text-rose-300">{message}</p>}
+      </dialog>
     </div>
   );
 });

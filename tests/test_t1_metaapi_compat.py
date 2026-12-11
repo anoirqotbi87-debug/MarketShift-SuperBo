@@ -100,9 +100,8 @@ def test_t1_metaapi_unknown_timeframe_warns_and_aborts(caplog):
     assert any("Timeframe inconnu" in rec.message for rec in caplog.records)
 
 
-def test_t1_metaapi_sdk_pinned_in_requirements():
-    """metaapi-cloud-sdk doit être présent et épinglé dans requirements.txt et requirements-linux.txt."""
+def test_t1_legacy_cloud_transport_not_in_standard_requirements():
     root = Path(__file__).resolve().parent.parent
-    for fname in ("requirements.txt", "requirements-linux.txt"):
+    for fname in ("requirements.txt", "requirements-linux.txt", "requirements-linux.lock"):
         content = (root / fname).read_text(encoding="utf-8")
-        assert "metaapi-cloud-sdk==" in content, f"metaapi-cloud-sdk absent ou non épinglé dans {fname}"
+        assert all(package not in content for package in ("metaapi-cloud-sdk", "python-engineio", "python-socketio"))

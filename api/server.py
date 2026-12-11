@@ -28,6 +28,7 @@ from fastapi.security.api_key import APIKeyHeader
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
+from api.operator_sessions import bearer_token, router as operator_session_router, session_role
 from infrastructure.config import Config
 from application.engine import Engine
 from core.interfaces import OrderType, Signal, SystemReadiness
@@ -160,6 +161,7 @@ _runtime_settings = RuntimeSettings()
 class ConnectionManager:
     def __init__(self):
         self.active_connections: List[WebSocket] = []
+        self.operator_tokens: dict[WebSocket, str] = {}
 
     async def connect(self, websocket: WebSocket):
         await websocket.accept()
@@ -167,14 +169,22 @@ class ConnectionManager:
         logging.info(f"[WebSocket] Client connecté. Total: {len(self.active_connections)}")
 
     def disconnect(self, websocket: WebSocket):
+        self.operator_tokens.pop(websocket, None)
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
         logging.info(f"[WebSocket] Client déconnecté. Total: {len(self.active_connections)}")
 
     async def broadcast(self, data: dict):
         disconnected = []
-        for connection in self.active_connections:
+        for connection in tuple(self.active_connections):
+            if connection not in self.active_connections:
+                continue
             try:
+                token = self.operator_tokens.get(connection)
+                if token and not session_role(token):
+                    self.disconnect(connection)
+                    await connection.close(code=1008, reason="Session expired")
+                    continue
                 await connection.send_json(data)
             except Exception:
                 disconnected.append(connection)
@@ -190,6 +200,8 @@ _ws_manager = ConnectionManager()
 # ─────────────────────────────────────────────────────────────────────────────
 
 app = FastAPI(title="MarketShift SuperBot API v2.0")
+
+app.include_router(operator_session_router)
 
 _cors_origins = [
     origin.strip()
@@ -208,6 +220,7 @@ app.add_middleware(
 async def add_private_network_access_header(request: Request, call_next):
     """Support de la spécification Private Network Access (PNA) W3C/Chrome pour Vercel."""
     response: Response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
     if request.headers.get("access-control-request-private-network") == "true":
         response.headers["Access-Control-Allow-Private-Network"] = "true"
     return response
@@ -263,29 +276,17 @@ def _minimal_ws_snapshot() -> Dict[str, Any]:
         return {"type": "snapshot", "timestamp": datetime.datetime.now().isoformat()}
 
 @app.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None):
-    # Sécurisation du WebSocket :
-    # 1) Header d'upgrade X-API-Key ou Sec-WebSocket-Protocol
-    # 2) Premier message JSON {"type":"auth","api_key":...}
-    # 3) Query param ?api_key= (déprécié, conservé pour compatibilité avec warning log)
-    client_host = websocket.client.host if websocket.client else ""
-    is_localhost = client_host in ("127.0.0.1", "localhost", "testclient")
-    is_dev = Config.ENVIRONMENT.lower() in ("development", "dev", "test")
-
+async def websocket_endpoint(websocket: WebSocket):
+    origin = websocket.headers.get("origin")
+    if "api_key" in websocket.query_params or (origin and origin not in _cors_origins):
+        await websocket.close(code=1008, reason="Access denied")
+        return
     header_api_key = websocket.headers.get("x-api-key")
     raw_ws_proto = websocket.headers.get("sec-websocket-protocol")
-
     valid_key = Config.API_SECRET_KEY
-    if not valid_key:
-        if is_dev and is_localhost:
-            logging.warning("[WebSocket] ⚠️ Clé API non configurée en mode développement local : connexion autorisée.")
-            await _ws_manager.connect(websocket)
-        else:
-            logging.error("[WebSocket] ⛔ Clé API non configurée : accès refusé.")
-            await websocket.close(code=1008, reason="API Key not configured")
-            return
-    elif header_api_key is not None:
-        if not secrets.compare_digest(header_api_key, valid_key):
+    operator_token = ""
+    if header_api_key is not None:
+        if not valid_key or not secrets.compare_digest(header_api_key.encode(), valid_key.encode()):
             try:
                 await websocket.close(code=1008, reason="Invalid API Key")
             except Exception as ws_err:
@@ -302,7 +303,7 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
                 candidate = tok[len("api-key."):]
             elif tok.startswith("bearer."):
                 candidate = tok[len("bearer."):]
-            if secrets.compare_digest(candidate, valid_key):
+            if valid_key and secrets.compare_digest(candidate.encode(), valid_key.encode()):
                 matched = True
             elif chosen_subprotocol is None:
                 chosen_subprotocol = tok
@@ -316,39 +317,28 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
         if websocket not in _ws_manager.active_connections:
             _ws_manager.active_connections.append(websocket)
         logging.info(f"[WebSocket] Client connecté via Sec-WebSocket-Protocol. Total: {len(_ws_manager.active_connections)}")
-    elif api_key is not None:
-        logging.warning(
-            "[WebSocket] ⚠️ Authentification via query param ?api_key= dépréciée : "
-            "utilisez le header X-API-Key, Sec-WebSocket-Protocol ou le premier message JSON auth."
-        )
-        if not secrets.compare_digest(api_key, valid_key):
-            try:
-                await websocket.close(code=1008, reason="Invalid API Key")
-            except Exception as ws_err:
-                logging.debug(f"[WebSocket] Fermeture refus auth ignorée : {ws_err}")
-            return
-        await _ws_manager.connect(websocket)
     else:
         await websocket.accept()
-        provided_key = None
         try:
             raw_auth = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
-            auth_payload = json.loads(raw_auth)
-            if isinstance(auth_payload, dict) and auth_payload.get("type") == "auth":
-                provided_key = str(auth_payload.get("api_key", "") or "")
-        except Exception:
-            provided_key = None
-
-        if not provided_key or not secrets.compare_digest(provided_key, valid_key):
-            try:
-                await websocket.close(code=1008, reason="Invalid API Key")
-            except Exception as ws_err:
-                logging.debug(f"[WebSocket] Fermeture refus auth ignorée : {ws_err}")
+            auth_payload = json.loads(raw_auth) if len(raw_auth) <= 4096 else None
+        except WebSocketDisconnect:
             return
-
-        if websocket not in _ws_manager.active_connections:
-            _ws_manager.active_connections.append(websocket)
-        logging.info(f"[WebSocket] Client connecté. Total: {len(_ws_manager.active_connections)}")
+        except (ValueError, RuntimeError, asyncio.TimeoutError):
+            auth_payload = None
+        if not isinstance(auth_payload, dict) or auth_payload.get("type") != "auth":
+            await websocket.close(code=1008, reason="Access denied")
+            return
+        operator_token = auth_payload.get("session_token", "")
+        provided_key = auth_payload.get("api_key", "")
+        if isinstance(operator_token, str) and session_role(operator_token):
+            _ws_manager.operator_tokens[websocket] = operator_token
+        elif not origin and not operator_token and valid_key and isinstance(provided_key, str) and secrets.compare_digest(provided_key.encode(), valid_key.encode()):
+            operator_token = ""
+        else:
+            await websocket.close(code=1008, reason="Access denied")
+            return
+        _ws_manager.active_connections.append(websocket)
     try:
         # Envoyer un snapshot immédiat à la connexion. Le calcul ne doit JAMAIS
         # laisser le client suspendu : si l'état d'engine est partiel/incohérent,
@@ -359,6 +349,10 @@ async def websocket_endpoint(websocket: WebSocket, api_key: Optional[str] = None
         except Exception as e:
             logging.error(f"[WebSocket] Snapshot indisponible, envoi d'un snapshot minimal : {e}")
             snapshot = _minimal_ws_snapshot()
+        if operator_token and not session_role(operator_token):
+            _ws_manager.disconnect(websocket)
+            await websocket.close(code=1008, reason="Session expired")
+            return
         await websocket.send_json(snapshot)
 
         # Maintenir la connexion active (keep-alive + ping/pong RTT)
@@ -567,8 +561,25 @@ async def startup_event():
 # ─────────────────────────────────────────────────────────────────────────────
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+_VIEWER_ROUTES = frozenset({
+    "/status", "/execution-metrics", "/account-information", "/ml-latency",
+    "/system-health", "/market-depth", "/macro/news", "/news-filter", "/news-events",
+    "/positions", "/export-history", "/history", "/logs", "/symbols", "/ml/status",
+    "/predict", "/wfo/proposal", "/settings", "/kelly", "/kpi",
+    "/optimize/status/{job_id}", "/equity-curve", "/benchmark-curve", "/market-overview",
+    "/brokers/accounts",
+})
 
 async def verify_api_key(request: Request, api_key_header: str = Security(api_key_header)):
+    if request.headers.get("authorization") is not None:
+        role = session_role(bearer_token(request))
+        if not role:
+            raise HTTPException(401, "Session opérateur absente ou expirée")
+        route = request.scope.get("route")
+        if role == "viewer" and (request.method != "GET" or getattr(route, "path", None) not in _VIEWER_ROUTES):
+            raise HTTPException(403, "Cette action exige le rôle opérateur")
+        return role
+
     configured_key = Config.API_SECRET_KEY
 
     # Fail-closed universel : rejet systématique si aucune clé n'est configurée sur le serveur
@@ -584,7 +595,7 @@ async def verify_api_key(request: Request, api_key_header: str = Security(api_ke
         )
 
     # Validation en temps constant pour immuniser contre les attaques temporelles
-    if not secrets.compare_digest(api_key_header, configured_key):
+    if not secrets.compare_digest(api_key_header.encode(), configured_key.encode()):
         raise HTTPException(
             status_code=403, detail="Clé d'API manquante ou invalide (X-API-Key)"
         )
@@ -596,8 +607,13 @@ async def verify_api_key(request: Request, api_key_header: str = Security(api_ke
 # REST Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
 
+@app.get("/healthz")
+def public_health():
+    return {"status": "ok"}
+
+
 @app.get("/status")
-def get_status():
+def get_status(api_key: str = Depends(verify_api_key)):
     if not _engine:
         return {"status": "offline"}
     cb_metrics = (

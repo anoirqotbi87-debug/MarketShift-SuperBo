@@ -134,9 +134,9 @@ def test_status_endpoint_exposes_circuit_breaker_metrics(mock_setup):
     mock_engine.circuit_breaker = cb
     mock_engine.symbols = ["EURUSD"]
 
-    with patch("api.server._engine", mock_engine):
+    with patch("api.server._engine", mock_engine), patch("api.server.Config.API_SECRET_KEY", "test-status-key"):
         client = TestClient(app)
-        response = client.get("/status")
+        response = client.get("/status", headers={"X-API-Key": "test-status-key"})
         assert response.status_code == 200
         data = response.json()
 

@@ -308,7 +308,10 @@ def create_connector_from_config(config: "AppConfig") -> IBrokerConnector:
 
     # Import local pour éviter les dépendances circulaires
     from infrastructure.mt5_connector import MT5Connector
-    from infrastructure.metaapi_connector import MetaApiConnector
+    from infrastructure.metaapi_connector import METAAPI_AVAILABLE, MetaApiConnector
+
+    if mode in ("metaapi", "hybrid") and not METAAPI_AVAILABLE:
+        raise RuntimeError("MetaApi indisponible : le SDK cloud est exclu du profil standard. Sélectionnez explicitement local_mt5 ou utilisez la simulation.")
 
     if mode == "metaapi":
         token, account_id = config.get_metaapi_credentials()

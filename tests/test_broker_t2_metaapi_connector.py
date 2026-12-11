@@ -245,7 +245,7 @@ def test_t2_broker_router_selects_metaapi_mode():
     mock_mt5_instance = MagicMock()
 
     # Patch MT5Connector à sa source pour intercepter l'import local dans create_connector_from_config
-    with patch("infrastructure.mt5_connector.MT5Connector", return_value=mock_mt5_instance) as MockMT5:
+    with patch("infrastructure.mt5_connector.MT5Connector", return_value=mock_mt5_instance) as MockMT5, patch("infrastructure.metaapi_connector.METAAPI_AVAILABLE", True):
 
         # ── Mode metaapi ──────────────────────────────────────────────────────
         cfg_meta = AppConfig(
@@ -279,3 +279,13 @@ def test_t2_broker_router_selects_metaapi_mode():
             "Mode 'hybrid' doit retourner un BrokerRouter"
         assert isinstance(connector_hybrid.primary, MetaApiConnector), \
             "Le primary du BrokerRouter hybrid doit être MetaApiConnector"
+
+
+def test_cloud_modes_fail_closed_without_supported_sdk():
+    from infrastructure.broker_router import create_connector_from_config
+    from infrastructure.config import AppConfig
+
+    with patch("infrastructure.metaapi_connector.METAAPI_AVAILABLE", False):
+        for mode in ("metaapi", "hybrid"):
+            with pytest.raises(RuntimeError, match="SDK cloud est exclu"):
+                create_connector_from_config(AppConfig(BROKER_MODE=mode))

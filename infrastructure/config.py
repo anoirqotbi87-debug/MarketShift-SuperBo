@@ -18,6 +18,7 @@ class AppConfig(BaseSettings):
     )
     BROKER_STATE_MAX_AGE_SECONDS: float = Field(90.0, ge=1.0, description="Âge maximal admis pour le snapshot complet compte/positions")
     API_SECRET_KEY: str = Field("")
+    OPERATOR_ACCOUNTS_JSON: str = Field("{}", repr=False)
     SQLITE_DB_PATH: str = Field("marketshift.db", description="Chemin unique de la base SQLite utilisée par toute l’application")
     CORS_ALLOWED_ORIGINS: str = Field(
         "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,https://marketshift-superbo.vercel.app,https://dashboard-two-psi-24.vercel.app",

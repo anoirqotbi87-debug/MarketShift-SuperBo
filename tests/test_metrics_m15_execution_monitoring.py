@@ -101,9 +101,9 @@ def test_m15_status_endpoint_exposes_execution_metrics():
         "high_water_mark": 1000.0
     }
 
-    with patch("api.server._engine", mock_engine):
+    with patch("api.server._engine", mock_engine), patch("api.server.Config.API_SECRET_KEY", "test-status-key"):
         client = TestClient(app)
-        res = client.get("/status")
+        res = client.get("/status", headers={"X-API-Key": "test-status-key"})
         assert res.status_code == 200
         data = res.json()
 

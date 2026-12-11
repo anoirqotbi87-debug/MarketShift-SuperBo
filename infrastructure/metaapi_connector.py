@@ -24,17 +24,16 @@ from core.interfaces import (
 )
 
 # ── Import tolérant ────────────────────────────────────────────────────────────
+from importlib.metadata import PackageNotFoundError, version
+
 try:
+    if int(version("python-engineio").split(".")[0]) < 4 or int(version("python-socketio").split(".")[0]) < 5:
+        raise ImportError("Ancien transport Socket.IO non pris en charge")
     from metaapi_cloud_sdk import MetaApi  # type: ignore
     METAAPI_AVAILABLE = True
-except ImportError:
+except (ImportError, PackageNotFoundError, ValueError):
     MetaApi = None  # type: ignore
     METAAPI_AVAILABLE = False
-    logging.warning(
-        "[MetaApiConnector] Package 'metaapi_cloud_sdk' non installé. "
-        "Le connecteur MetaApi est désactivé (mode stub). "
-        "Installez-le avec : pip install metaapi-cloud-sdk"
-    )
 
 
 def _get_or_create_event_loop() -> asyncio.AbstractEventLoop:

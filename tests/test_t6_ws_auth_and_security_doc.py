@@ -1,9 +1,9 @@
 """
 Tests T6 — Authentification WebSocket par headers (X-API-Key, Sec-WebSocket-Protocol),
-warning de dépréciation sur ?api_key=, et cohérence de docs/API_SECURITY.md (R6-WS, R6-DOC).
+rejet de ?api_key= et cohérence de docs/API_SECURITY.md (R6-WS, R6-DOC).
 """
 
-import logging
+from starlette.websockets import WebSocketDisconnect
 from pathlib import Path
 from unittest.mock import patch
 
@@ -46,19 +46,13 @@ def test_t6_ws_auth_via_sec_websocket_protocol_header():
             assert data.get("type") == "snapshot"
 
 
-def test_t6_ws_query_param_deprecated_logs_warning_without_leaking_key(caplog):
-    """?api_key= reste accepté en compatibilité dépréciée mais logue un WARNING sans exposer la clé."""
+def test_t6_ws_query_param_denied_even_with_valid_machine_header():
     client = TestClient(app)
     secret = "super_secret_token_never_log"
-    with patch.object(Config, "API_SECRET_KEY", secret):
-        with caplog.at_level(logging.WARNING):
-            with client.websocket_connect(f"/ws?api_key={secret}") as ws:
-                data = ws.receive_json()
-                assert data.get("type") == "snapshot"
-
-    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
-    assert any("dépréciée" in m for m in warnings)
-    assert all(secret not in m for m in warnings)
+    with patch.object(Config, "API_SECRET_KEY", secret), pytest.raises(WebSocketDisconnect) as error:
+        with client.websocket_connect(f"/ws?api_key={secret}", headers={"X-API-Key": secret}):
+            pass
+    assert error.value.code == 1008
 
 
 def test_t6_api_security_doc_is_synchronized_with_protected_routes():

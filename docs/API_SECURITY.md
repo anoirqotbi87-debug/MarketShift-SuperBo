@@ -1,21 +1,20 @@
 # Spécification et Matrice de Sécurité de l'API MarketShift SuperBot
 
 ## 1. Principes Directeurs
-- **Zero Trust** : Tous les endpoints (lecture analytique, télémétrie, administration, trading, ML, backtest, optimisation et comptes brokers) requièrent une clé d'API valide via l'en-tête HTTP `X-API-Key`, à l'unique exception de la sonde de disponibilité `GET /status`.
-- **Authentification WebSocket (`/ws`)** : Par ordre de priorité :
-  1. En-tête d'upgrade HTTP `X-API-Key`.
-  2. En-tête d'upgrade `Sec-WebSocket-Protocol` (ex. `marketshift-v1, api-key.<CLE>`).
-  3. Premier message JSON après ouverture : `{"type": "auth", "api_key": "<CLE>"}` (utilisé par le dashboard Next.js).
-  4. Paramètre de requête `?api_key=` (**déprécié**, journalisé en `WARNING`, conservé uniquement pour compatibilité ascendante).
-- **Fail-Fast** : En environnement non-développement (`production`, `staging`), l'accès aux endpoints protégés ou au WebSocket sans `API_SECRET_KEY` configurée est strictement refusé.
+- **Accès public** : `GET /healthz` expose uniquement `{"status":"ok"}`. `GET /status` requiert une authentification et n'est pas une sonde publique.
+- **Clients machine** : `X-API-Key` reste disponible pour les intégrations serveur à serveur. Ne jamais le transmettre au dashboard, dans un `NEXT_PUBLIC_*` ou dans une URL. Révoquer puis remplacer toute ancienne clé publiée, stockée dans un navigateur ou envoyée dans une URL.
+- **Dashboard** : `POST /operator/session` échange un identifiant et un mot de passe individuels contre un jeton opaque conservé uniquement en mémoire navigateur. Il est envoyé en `Authorization: Bearer …` pour REST, et via `{"type":"auth","session_token":"…"}` dans le premier message WebSocket. La session expire après une heure, un redémarrage de l'API, une nouvelle connexion du même utilisateur ou `DELETE /operator/session`. Les paramètres WebSocket `?api_key=` sont refusés même avec un en-tête valide.
+- **Privilèges** : `viewer` peut consulter les routes `GET` protégées, sauf le suivi d'ordre qui peut réconcilier l'état. Les mutations et la réconciliation exigent le rôle `operator` ou la clé machine. Un socket navigateur doit provenir d'une origine CORS explicitement autorisée.
+- **Déploiement** : Configurer `OPERATOR_ACCOUNTS_JSON` uniquement dans l'environnement du backend, sous la forme `{"identifiant":{"role":"viewer","password_hash":"SEL_HEX:HASH_HEX"}}`. Chaque sel aléatoire fait 16 octets et le hash est PBKDF2-HMAC-SHA256 (600 000 itérations, 32 octets). Exécuter `python -c 'import getpass, hashlib, secrets; p=getpass.getpass(); s=secrets.token_bytes(16); print(s.hex()+":"+hashlib.pbkdf2_hmac("sha256", p.encode(), s, 600000).hex())'` pour chaque compte. Un seul processus API est pris en charge pour les sessions et limites en mémoire. Utiliser HTTPS/WSS hors localhost et ajouter l'origine exacte du dashboard à `CORS_ALLOWED_ORIGINS`.
 - **Protection DoS / Resource Exhaustion** : Les uploads de données de backtest et d'optimisation sont strictement limités à 20 Mo.
 
 ## 2. Matrice d'Authentification par Endpoint (Synchronisée avec `api/server.py`)
 
 | Méthode | Route | Rôle | Authentification Requise |
 |---|---|---|---|
-| `GET` | `/status` | Sonde globale de disponibilité & état trading | Non (Lecture publique / Liveness) |
-| `WS` | `/ws` | Flux temps réel WebSocket | **Oui** (`X-API-Key`, `Sec-WebSocket-Protocol`, 1er message JSON `auth`, ou `?api_key=` déprécié) |
+| `GET` | `/healthz` | Disponibilité du processus HTTP | Non |
+| `GET` | `/status` | État du moteur et métriques financières | **Oui** (session ou `X-API-Key`) |
+| `WS` | `/ws` | Flux temps réel WebSocket | **Oui** (session dans le premier message ou authentification machine à l'upgrade) |
 | `GET` | `/kpi` | Métriques de performance | **Oui** (`X-API-Key`) |
 | `GET` | `/equity-curve` | Courbe d'équité historique | **Oui** (`X-API-Key`) |
 | `GET` | `/benchmark-curve` | Courbe benchmark comparée | **Oui** (`X-API-Key`) |

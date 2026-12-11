@@ -81,7 +81,9 @@ def test_p0_a_frontend_has_no_shared_admin_key():
         with open(ts_path, "r", encoding="utf-8") as f:
             content = f.read()
         assert RETIRED_FALLBACK_KEY not in content, "La clé de secours a été trouvée dans le frontend !"
-        assert 'export const DEFAULT_API_KEY = "";' in content
+        assert 'NEXT_PUBLIC_API_KEY' not in content
+        assert '"X-API-Key":' not in content
+        assert 'localStorage.removeItem("marketshift.apikey")' in content
 
 
 # =============================================================================

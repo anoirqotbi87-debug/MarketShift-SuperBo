@@ -236,12 +236,12 @@ const RISK_RULES: RiskRuleDoc[] = [
     body: "En plus des alertes d'ouverture/clôture et du résumé de minuit, le bot envoie un rapport quantitatif toutes les 4h (TELEGRAM_QUANT_REPORT_INTERVAL_HOURS) : solde/équité en devise native (USC/USD), PnL jour, WR, R/R, Profit Factor, latence p95 et top rejets pré-trade.",
   },
   {
-    title: "Sécurité API (X-API-Key) & Piste d'Audit HMAC",
+    title: "Sessions opérateur et piste d'audit HMAC",
     badge: "INTÉGRITÉ",
     borderClass: "border-l-zinc-500",
     iconColorClass: "text-zinc-300",
     icon: ShieldCheck,
-    body: "Les endpoints sensibles et le WebSocket exigent la clé API_SECRET_KEY (X-API-Key). Les événements critiques sont chaînés par ancrage HMAC (logs/audit_anchor.hmac) pour garantir l'intégrité de l'historique.",
+    body: "Les endpoints sensibles et le WebSocket requièrent une session individuelle dans le tableau de bord. La clé API reste réservée aux intégrations serveur à serveur. Les événements critiques sont chaînés par ancrage HMAC (logs/audit_anchor.hmac).",
   },
 ];
 
@@ -268,7 +268,7 @@ const FAQ_ITEMS: FaqDoc[] = [
   },
   {
     q: "Pourquoi le Dashboard affiche-t-il 'HTTP 401/403' ou 'DÉCONNECTÉ' ?",
-    r: "Vérifiez que le backend Python tourne (lancer_app.bat sur le port 8000) et que l'URL + la clé X-API-Key renseignées dans le sélecteur de connexion (en haut à droite) correspondent exactement à API_SECRET_KEY dans votre fichier .env.",
+    r: "Vérifiez l’adresse du backend Python, puis connectez-vous depuis le menu en haut à droite. Votre compte individuel doit être configuré sur le serveur.",
   },
   {
     q: "Le bot tourne sans prendre de trade, est-ce normal ?",
@@ -488,7 +488,7 @@ export default function UserGuide({ onNavigate }: UserGuideProps) {
               <span className="font-mono text-xs font-bold text-emerald-400">ÉTAPE 3</span>
               <h3 className="mt-2 text-sm font-bold text-zinc-100">Connecter le Dashboard</h3>
               <p className="mt-1 text-xs text-zinc-400 leading-relaxed">
-                Ouvrez le dashboard (local ou Vercel), renseignez l&apos;URL API et votre <code className="text-zinc-300">X-API-Key</code> dans le sélecteur de connexion, puis vérifiez les voyants <b>CONNECTÉ</b> et <b>MACRO LIBRE</b>.
+                Ouvrez le dashboard (local ou Vercel), identifiez-vous dans le menu de connexion avec votre compte opérateur, puis vérifiez les voyants <b>CONNECTÉ</b> et <b>MACRO LIBRE</b>.
               </p>
             </div>
           </div>
@@ -565,7 +565,7 @@ export default function UserGuide({ onNavigate }: UserGuideProps) {
                   </li>
                   <li className="flex items-start gap-2">
                     <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
-                    <span><b>Authentification X-API-Key :</b> Handshake WebSocket et appels REST protégés avec gestion explicite des erreurs 401/403.</span>
+                    <span><b>Session opérateur :</b> REST et WebSocket authentifiés. Les actions de contrôle exigent le rôle opérateur.</span>
                   </li>
                 </ul>
               </div>

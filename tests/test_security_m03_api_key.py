@@ -24,7 +24,7 @@ def test_websocket_rejects_arbitrary_or_hardcoded_key_when_secret_set():
                 pass
 
         # Tentative avec la vraie clé -> acceptée
-        with client.websocket_connect("/ws?api_key=real_secure_token_abc123") as ws:
+        with client.websocket_connect("/ws", headers={"X-API-Key": "real_secure_token_abc123"}) as ws:
             data = ws.receive_json()
             assert data.get("type") == "snapshot"
 

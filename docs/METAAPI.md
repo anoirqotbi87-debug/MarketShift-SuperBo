@@ -1,6 +1,6 @@
 # Runbook Opérationnel — Connecteur MetaApi Cloud (B-03)
 
-> Dernière mise à jour : Phase T2 — `feat/T2-metaapi-cloud-connector`
+> **MetaApi suspendu dans les installations standard.** Le SDK 29.1.1 impose les branches vulnérables `python-engineio` 3.x et `python-socketio` 4.x. Ne pas réinstaller ce SDK ni forcer des majeures incompatibles. Le profil Linux utilise `requirements-linux.lock`, audité par la CI. Suivre ce runbook uniquement après validation d'un remplaçant maintenu et d'une connexion à un compte de démo isolé. En attendant, sélectionner explicitement `local_mt5` ou la simulation ; aucun basculement silencieux depuis `hybrid`.
 
 ---
 

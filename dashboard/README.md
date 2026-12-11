@@ -27,11 +27,8 @@ Ouvrir `http://localhost:3000`.
 |---|---|---|
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend FastAPI (REST) |
 | `NEXT_PUBLIC_WS_URL` | `ws://localhost:8000/ws` | Flux WebSocket temps réel |
-| `NEXT_PUBLIC_API_KEY` | `<votre-cle-api>` | Clé d'auth (doit matcher `API_SECRET_KEY` du backend) |
 
-> ⚠️ `NEXT_PUBLIC_*` sont embarquées dans le bundle client. Pour une clé sensible utilisez
-> une vraie clé d'API dont la fuite dans le navigateur est acceptable (ou ajoutez un proxy
-> côté backend si vous voulez masquer la clé).
+Les URL REST et WebSocket doivent correspondre à la même origine (HTTPS/WSS à distance). Les opérateurs s'identifient depuis le menu de connexion avec leur compte individuel, provisionné sur FastAPI : voir [Sécurité de l'API](../docs/API_SECURITY.md). Ne placer aucun secret dans `NEXT_PUBLIC_*`.
 
 ## Déploiement Vercel (3 étapes)
 
@@ -48,7 +45,6 @@ Ouvrir `http://localhost:3000`.
 3. **Variables d'environnement** dans *Settings > Environment Variables* :
    - `NEXT_PUBLIC_API_URL` : URL HTTPS du backend (tunnel Cloudflare/ngrok, IP du VPS…)
    - `NEXT_PUBLIC_WS_URL` : `wss://…/ws` correspondant
-   - `NEXT_PUBLIC_API_KEY` : votre clé
 
    Puis **Deploy**.
 

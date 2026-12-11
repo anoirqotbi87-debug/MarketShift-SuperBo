@@ -2,18 +2,16 @@
 
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import type { WsSnapshot } from "@/types/trading";
-import { getConnection, getApiKey, notifyAuthError } from "@/lib/api";
+import { getConnection, getOperatorToken, notifyAuthError } from "@/lib/api";
 
 /**
  * Client WebSocket temps réel avec reconnexion exponentielle.
  *
- * - URL dérivée de NEXT_PUBLIC_WS_URL + api_key en query param.
+ * - Authentification par session dans le premier message, jamais dans l’URL.
  * - Reconnexion : 1s, 2s, 5s, 10s (puis plafonné à 10s).
  * - État exposé : snapshot (dernier état reçu), connected, latency.
  * - Garde-fou : ignore les messages "ping" / malformés.
  */
-
-const WS_FALLBACK = process.env.NEXT_PUBLIC_WS_URL ?? "ws://127.0.0.1:8000/ws";
 
 const RECONNECT_DELAYS = [1000, 2000, 5000, 10000];
 
@@ -76,12 +74,15 @@ export function useMarketShiftWS() {
     if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) return;
 
     // URL dynamique : suit la connexion active (bascule localhost ↔ tunnel).
-    const wsUrl = getConnection().wsUrl || WS_FALLBACK;
-    const apiKey = getApiKey();
-    const url = wsUrl;
+    const token = getOperatorToken();
+    if (!token) return;
+    const { apiUrl, wsUrl } = getConnection();
     let ws: WebSocket;
     try {
-      ws = new WebSocket(url);
+      const target = new URL(wsUrl);
+      const origin = target.origin.replace(/^ws/, "http");
+      if (origin !== new URL(apiUrl).origin || target.search || target.hash || target.username || target.password) return;
+      ws = new WebSocket(target);
     } catch {
       scheduleReconnectRef.current();
       return;
@@ -89,9 +90,7 @@ export function useMarketShiftWS() {
     wsRef.current = ws;
 
     ws.onopen = () => {
-      if (apiKey) {
-        ws.send(JSON.stringify({ type: "auth", api_key: apiKey }));
-      }
+      ws.send(JSON.stringify({ type: "auth", session_token: token }));
       // On attend la validation effective (premier snapshot) avant de passer connected=true
       // pour éviter le clignotement en cas de fermeture 1008 (clé API invalide).
       setTimeout(() => {
@@ -183,7 +182,13 @@ export function useMarketShiftWS() {
 
   /** Force une reconnexion immédiate (utilisé lors d'un changement d'endpoint). */
   const reconnect = useCallback(() => {
+    setSnapshot(DEFAULT_SNAPSHOT);
+    setConnected(false);
+    setLatencyMs(null);
+    pendingLatencyAtRef.current = null;
     if (wsRef.current) {
+      wsRef.current.onmessage = null;
+      wsRef.current.onopen = null;
       wsRef.current.onclose = null;
       wsRef.current.close();
       wsRef.current = null;
