@@ -181,59 +181,50 @@ class PositionSizer:
         Returns:
             float: Le volume en lots
         """
-        from decimal import Decimal, ROUND_DOWN
-        
-        kelly_pct = Decimal(str(self.compute_kelly_fraction()))
-        if kelly_pct <= Decimal('0'):
-            logging.info(
-                f"[PositionSizer] Signal={signal.source} | Kelly <= 0 (0.0%) : aucun trade autorisé (volume=0.0)."
-            )
+        from decimal import Decimal, DecimalException
+        from fractions import Fraction
+
+        try:
+            kelly = Decimal(str(self.compute_kelly_fraction()))
+            balance = Decimal(str(account.balance))
+            capital = balance if balance.is_finite() and balance > 0 else Decimal(str(account.equity))
+            stop = Decimal(str(20.0 if sl_pips is None else sl_pips))
+            pip = Decimal(str(pip_value))
+            minimum = Decimal(str(min_vol))
+            maximum = Decimal(str(max_vol))
+            step = Decimal(str(vol_step))
+            operands = (kelly, capital, stop, pip, minimum, maximum, step)
+            if not balance.is_finite() or any(not x.is_finite() or x <= 0 for x in operands):
+                return 0.0
+            symbol_cap = Config.get_symbol_max_lot(signal.symbol)
+            if symbol_cap is not None:
+                cap = Decimal(str(symbol_cap))
+                if not cap.is_finite() or cap <= 0:
+                    return 0.0
+                maximum = min(maximum, cap)
+
+            capital_at_risk = Fraction(capital) * Fraction(kelly)
+            raw = capital_at_risk / (Fraction(stop) * Fraction(pip))
+            limit = min(raw, Fraction(maximum))
+            lower, increment = Fraction(minimum), Fraction(step)
+            if limit < lower:
+                logging.info("[PositionSizer] %s : lot minimum incompatible avec le budget ou le plafond.", signal.symbol)
+                return 0.0
+
+            # Grille du validateur broker : minimum + n × pas. Aucun arrondi vers le haut.
+            exact = lower + ((limit - lower) // increment) * increment
+            volume = float(exact)
+            if Fraction(str(volume)) != exact:
+                return 0.0
+        except (DecimalException, ValueError, TypeError, OverflowError):
+            logging.warning("[PositionSizer] %s : données de sizing illisibles.", signal.symbol)
             return 0.0
-        # Si la balance renvoyée par le courtier est 0.0, on utilise l'équité
-        base_capital = account.balance if account.balance > 0 else account.equity
-        balance = Decimal(str(base_capital))
-        capital_at_risk = balance * kelly_pct
-
-        effective_sl_pips = Decimal(str(sl_pips if sl_pips and sl_pips > 0 else 20.0))
-        d_pip_value = Decimal(str(pip_value))
-
-        # Volume = Capital risqué / (SL en pips × Valeur du pip)
-        if d_pip_value > Decimal('0') and effective_sl_pips > Decimal('0'):
-            raw_volume = capital_at_risk / (effective_sl_pips * d_pip_value)
-        else:
-            raw_volume = Decimal(str(min_vol))
-
-        # Arrondir selon vol_step
-        step_d = Decimal(str(vol_step))
-        if step_d > Decimal('0'):
-            volume = (raw_volume / step_d).quantize(Decimal('1'), rounding=ROUND_DOWN) * step_d
-        else:
-            volume = raw_volume
-
-        # Clamping (min_vol <= volume <= max_vol)
-        d_min = Decimal(str(min_vol))
-        d_max = Decimal(str(max_vol))
-        
-        # --- Bridage par symbole (indices US, métaux, crypto, overrides env) ---
-        symbol_max_lot = Config.get_symbol_max_lot(signal.symbol)
-        if symbol_max_lot is not None:
-            d_symbol_max = Decimal(str(symbol_max_lot))
-            if d_min > d_symbol_max:
-                logging.warning(
-                    f"[PositionSizer] ⚠️ {signal.symbol} : volume_min broker ({d_min}) > "
-                    f"plafond interne ({d_symbol_max}) — minimum broker conservé ({d_min} lots)."
-                )
-            d_max = min(d_max, d_symbol_max)
-
-        volume = max(d_min, min(d_max, volume))
-        
-        volume = float(volume)  # Conversion finale pour MT5 qui attend un float
 
         logging.info(
             f"[PositionSizer] Signal={signal.source} | "
             f"Balance={account.balance:.2f} | "
-            f"Capital risqué={capital_at_risk:.2f} ({kelly_pct:.1%}) | "
-            f"SL={effective_sl_pips:.1f} pips | "
+            f"Capital risqué={capital * kelly:.2f} ({kelly:.1%}) | "
+            f"SL={stop:.1f} pips | "
             f"Volume calculé={volume} lots"
         )
         return volume

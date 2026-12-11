@@ -38,17 +38,39 @@ if (-not (Test-Path $envFile)) { Stop-Check "Fichier .env absent. Le créer loca
 if ($LASTEXITCODE -ne 0) { Stop-Check ".env n'est pas ignoré par Git. Ne pas poursuivre avant correction de .gitignore." }
 Write-Ok ".env présent et ignoré par Git."
 
+$flags = @("DEMO_TRADING_ENABLED", "ALLOW_REAL_TRADING")
 $settings = @{}
 Get-Content $envFile | ForEach-Object {
     $line = $_.Trim()
     if ($line -and -not $line.StartsWith("#") -and $line.Contains("=")) {
         $parts = $line.Split("=", 2)
-        $settings[$parts[0].Trim()] = $parts[1].Trim().Trim('"').Trim("'")
+        $key = $parts[0].Trim()
+        if ($key -in $flags -and $settings.ContainsKey($key)) { Stop-Check "Parametre $key duplique dans .env." }
+        $settings[$key] = $parts[1].Trim().Trim('"').Trim("'")
     }
 }
 if ($settings["BROKER_MODE"] -ne "local_mt5") { Stop-Check "BROKER_MODE doit être local_mt5 pour le premier pilote Windows MT5." }
 if ($settings["ENVIRONMENT"] -ne "staging") { Stop-Check "ENVIRONMENT doit être staging pour la préparation contrôlée." }
-if ($settings["DEMO_TRADING_ENABLED"] -ne "false") { Stop-Check "DEMO_TRADING_ENABLED doit rester false pendant le preflight." }
+foreach ($flag in $flags) {
+    if ($settings[$flag] -ne "false") { Stop-Check "$flag doit etre explicitement false dans .env." }
+}
+
+# Validate effective Python settings, including process environment overrides, without a broker import.
+$checkFlags = @'
+import logging
+import sys
+
+logging.disable(logging.CRITICAL)
+try:
+    from infrastructure.config import Config
+    allowed = Config.DEMO_TRADING_ENABLED is False and Config.ALLOW_REAL_TRADING is False
+except Exception:
+    allowed = False
+sys.exit(0 if allowed else 1)
+'@
+$checkFlags | & python -
+if ($LASTEXITCODE -ne 0) { Stop-Check "Configuration Python invalide ou option d'envoi active (verifier .env et l'environnement du processus)." }
+
 
 $apiSecret = $settings["API_SECRET_KEY"]
 if ([string]::IsNullOrWhiteSpace($apiSecret) -or $apiSecret.Length -lt 32) {
@@ -105,4 +127,4 @@ if (-not $SkipTests) {
 
 Write-Host ""
 Write-Host "PREFLIGHT OK - aucun accès broker, aucune activation d'ordre, aucun ordre envoyé." -ForegroundColor Green
-Write-Host "DEMO_TRADING_ENABLED reste false. La connexion MT5 et tout ordre démo exigent une autorisation distincte."
+Write-Host "Les deux options d'envoi sont desactivees pour cette preparation. La connexion MT5 et tout ordre démo exigent une autorisation distincte."

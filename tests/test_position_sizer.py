@@ -85,3 +85,31 @@ def test_compute_volume_low_balance(sizer, dummy_signal):
     # raw_volume = 2.0 / (20 * 10) = 0.01
     volume = sizer.compute_volume(dummy_signal, small_account, pip_value=10.0, sl_pips=20.0)
     assert volume == 0.01 # MIN_VOLUME
+
+@pytest.mark.parametrize("capital", [0.0, 99.99, -1.0, float("nan"), float("inf")])
+def test_volume_rejects_invalid_or_insufficient_capital(sizer, dummy_signal, dummy_account, capital):
+    account = dummy_account.model_copy(update={"balance": capital, "equity": capital})
+    assert sizer.compute_volume(dummy_signal, account) == 0.0
+
+
+@pytest.mark.parametrize("pip_value", [0.0, -1.0, float("nan"), float("inf")])
+def test_volume_rejects_invalid_pip_value(sizer, dummy_signal, dummy_account, pip_value):
+    assert sizer.compute_volume(dummy_signal, dummy_account, pip_value=pip_value) == 0.0
+
+
+@pytest.mark.parametrize("cap, expected", [(0.04, 0.0), (0.05, 0.05), (0.34, 0.30)])
+def test_volume_respects_cap_on_min_offset_grid(sizer, dummy_signal, dummy_account, monkeypatch, cap, expected):
+    from infrastructure.config import AppConfig
+
+    monkeypatch.setattr(AppConfig, "get_symbol_max_lot", lambda self, symbol: cap)
+    assert sizer.compute_volume(dummy_signal, dummy_account, min_vol=0.05, vol_step=0.25) == expected
+
+
+def test_volume_caps_before_rounding(sizer, dummy_signal, dummy_account):
+    assert sizer.compute_volume(dummy_signal, dummy_account, min_vol=0.05, max_vol=0.34, vol_step=0.25) == 0.30
+
+
+@pytest.mark.parametrize("capital, expected", [(2999.9999999999995, 0.05), (3000.0, 0.30)])
+def test_volume_does_not_round_up_across_step(sizer, dummy_signal, dummy_account, capital, expected):
+    account = dummy_account.model_copy(update={"balance": capital})
+    assert sizer.compute_volume(dummy_signal, account, min_vol=0.05, vol_step=0.25) == expected

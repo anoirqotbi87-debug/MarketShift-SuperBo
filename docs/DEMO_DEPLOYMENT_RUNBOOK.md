@@ -42,7 +42,7 @@ Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `do
 4. Le fichier doit contenir au minimum :
    - `ENVIRONMENT=staging`
    - `BROKER_MODE=local_mt5`
-   - `DEMO_TRADING_ENABLED=false` au stade de préparation
+   - `DEMO_TRADING_ENABLED=false` et `ALLOW_REAL_TRADING=false` au stade de préparation
    - login, mot de passe et serveur du compte démo attendus
    - une `API_SECRET_KEY` robuste d'au moins 32 caractères, générée localement
 5. Ne jamais ajouter le fichier `.env` aux commits, tickets, captures d'écran ou prompts externes.
@@ -51,7 +51,7 @@ Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `do
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\\scripts\\demo_preflight.ps1
    ```
-   Le script vérifie Windows, Python 3.11, Git, la présence et l'exclusion Git de `.env`, la configuration de préparation et les dépendances. Il n'initialise pas MT5 et n'envoie aucun ordre.
+   Le script vérifie Windows, Python 3.11, Git, la présence et l'exclusion Git de `.env`, la configuration de préparation et les dépendances. Le script contrôle les deux options dans le fichier et dans la configuration Python effectivement chargée. Vérifier séparément l’environnement du service s’il est lancé autrement. Le script n’initialise pas MT5 et n’envoie aucun ordre.
 
 ## Contrôles obligatoires avant toute activation
 
@@ -71,7 +71,8 @@ Le dépôt contient aussi un `Dockerfile` basé sur `python:3.11-slim` et un `do
 2. **Persistance SQLite** : `infrastructure/database.py` et `Engine._check_sqlite_readiness()` utilisent désormais le même chemin canonique `Config.SQLITE_DB_PATH` (défaut `marketshift.db`, avec `expanduser()`), `PRAGMA journal_mode=WAL`, `PRAGMA synchronous=FULL` et `busy_timeout=30000`.
 3. **MetaApi** : aucune preuve démo exploitable n'est actuellement fournie par `AccountInfo`; ne pas utiliser MetaApi pour le premier pilote.
 4. **Certification broker** : les délais réels MT5, les retcodes, les `stops_level`, les volumes minimums et la réconciliation après timeout ne sont pas certifiés par CI.
-5. Le champ historique `SIMULATION_MODE` n'est pas un mécanisme de simulation d'ordres broker. Le verrou effectif d'autorisation d'envoi démo est `DEMO_TRADING_ENABLED`.
+5. **Dimensionnement** : le moteur ignore un signal si le lot minimum dépasse le budget de risque ou un plafond. Ce contrôle ne vérifie pas la marge exigée par le courtier.
+6. Le champ historique `SIMULATION_MODE` n'est pas un mécanisme de simulation d'ordres broker. Le verrou effectif d'autorisation d'envoi démo est `DEMO_TRADING_ENABLED`.
 
 ## Séquence de mise en service — à autoriser séparément
 
